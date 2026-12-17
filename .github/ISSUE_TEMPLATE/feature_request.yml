@@ -1,0 +1,34 @@
+name: Feature request
+description: Suggest a change that helps create or maintain Forma projects.
+title: "[Feature] "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do?
+      description: Describe the task and the limitation you encounter. A concrete example is useful.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Explain how the feature would work from a user's point of view.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Existing workarounds or alternatives
+      description: Mention any approach you already tried and where it falls short.
+    validations:
+      required: false
+  - type: textarea
+    id: examples
+    attributes:
+      label: Examples, sketches or compatibility concerns
+      description: Add useful context, especially if the change affects saved projects, generated applications, languages or desktop integration.
+    validations:
+      required: false

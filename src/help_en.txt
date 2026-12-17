@@ -1,0 +1,32 @@
+Your first project
+Open “New project”, choose “Application” and enable “Start with a template”. Open “Preview” and click “Start”. The State block sends its message to the Text block. Change the message in the inspector and reopen the preview to see the result.
+
+Graphs and placement
+Each graph becomes a separate tab in your application. Add blocks from the library, drag them on the canvas or enter their X and Y coordinates. “In the app window” controls each visible element’s position, minimum size and emphasis. A size of zero uses GTK’s natural size. Moving a block on the graph does not change the application layout. Give blocks the same movement group to move them together. Grid snapping uses an 8-pixel step. Click an empty area to open project properties.
+
+Events and connections
+Click the colored port on the right of a block, then click a destination block. Click the background to cancel. Remove a connection by its number in the inspector. A signal can have several destinations; cycles are not allowed. State replaces the incoming value with its own message. Equals passes through an exact, case-sensitive match. For a new English project, connect Switch to an Equals block with the value “Yes”, then to a Text block. A project’s signal language is preserved when it is saved: existing Russian projects continue to use “Да” and “Нет” even in the English editor.
+
+Services
+Clock and Network send a new value when their output changes. Network reports system-level availability; it does not check whether a particular website is reachable. System notifications require a notification service in your desktop session. During preview, notifications are displayed as text inside the window.
+
+Project types
+The Applications menu discovers and launches installed applications through GIO. A built Shell opens full screen; press Esc to close it. A Widget uses a compact window. An Extension runs as a separate process while its window remains open. Forma does not manage other applications’ windows or install plugins into GNOME or KDE.
+
+Files and builds
+Save your project as JSON. A dot before its name indicates unsaved changes. Export creates a separate directory inside $XDG_DATA_HOME/forma, usually ~/.local/share/forma. Build and Run automatically export the current project before compiling. Hover over the status line to see a complete path. Building requires Cargo, Rust, a linker, pkg-config, GTK4 and Libadwaita development files, and access to Cargo dependencies. Cargo and rustc are looked up in PATH, then $CARGO_HOME/bin and ~/.cargo/bin. This also supports opening Forma from a file manager when the desktop PATH does not include Rust. In VSO or another container, run Forma and its build tools in the same environment. Build diagnostics are saved in build.log in the exported project directory.
+
+Layout editor
+Open “Layout” for the selected graph, drag its visible elements and click “Apply”. Closing this window without applying discards its layout changes. Use the inspector for precise dimensions. Add Text input and connect it to Text to display the entered value after pressing Enter.
+
+Colors, images and text
+Select an element and open “Appearance…”. The live sample shows background, text and border colors, corner radius, border width, font size and bold text. Buttons support standard, flat, pill and destructive styles. “Theme” restores the system color. Button images are embedded in the project and included in exports; the maximum image size is 5 MB. “Image only” hides the button label. Content width defines the text wrapping area, while height is a minimum: long text can increase the height. Zero uses the natural size.
+
+Python and Rust
+Add a code block and connect its input to a button, text input or event. Connect its output to Text or another block. “Edit code” opens a multiline editor and a test runner. Your program reads text from stdin and writes its result to stdout. Trailing line breaks are removed. Rust expects a complete program with main and the standard library. Python uses modules installed for the python3 interpreter available to Forma. Code runs with your user permissions during testing, preview and normal execution. Errors appear in the window. Limits are 10 seconds for execution, 30 seconds for compiling Rust, 1 MB of output and 32 queued events. The interface remains responsive while code runs.
+
+Graph templates
+The “+” button beside GRAPHS offers an empty canvas and six templates. Text input, switch conditions, clock and network, and Python/Rust processing include their initial connections. Every graph becomes an application tab. Add graphs as needed and give them your own names.
+
+Language
+English is the default interface language. To select a language for this launch, use FORMA_LANG=en ./forma or FORMA_LANG=ru ./forma. Changing the interface language does not translate your project names, labels, input values or code. New project templates use the selected language. Existing projects keep their saved signal language so conditions continue to work.

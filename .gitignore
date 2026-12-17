@@ -1,0 +1,32 @@
+# Build outputs and distribution archives
+target
+/bin/forma-studio
+/example/forma_output
+/dist/
+/outputs/
+*.zip
+*.zip.sha256
+/SHA256SUMS
+
+# Generated GTK smoke-test exports and screenshots
+sample-*/
+frame-*.png
+build.log
+
+# Local Python and editor files
+__pycache__/
+*.py[cod]
+.venv/
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Local configuration; examples may be committed deliberately
+.env
+.env.*
+!.env.example
+
+# Cargo.lock is intentionally tracked for this application.

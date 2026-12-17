@@ -1,0 +1,13 @@
+window { background: @window_bg_color; color: @window_fg_color; }
+headerbar { padding: 6px; }
+.brand { font-size: 21px; font-weight: 900; color: @accent_color; margin: 0 14px 0 8px; }
+.section { font-size: 11px; letter-spacing: 1.5px; font-weight: 800; color: alpha(@window_fg_color, 0.62); margin: 5px; }
+button { border-radius: 8px; min-height: 26px; }
+button.flat:hover { background: alpha(@window_fg_color, 0.08); }
+button.active { background: alpha(@accent_bg_color, 0.22); color: @accent_color; }
+button.primary, button.primary:hover { background: @accent_bg_color; color: @accent_fg_color; font-weight: bold; padding: 5px 14px; }
+.tools { padding: 8px 14px; background: @view_bg_color; border-bottom: 1px solid alpha(@window_fg_color, 0.08); }
+.status { padding: 9px 18px; background: alpha(@accent_bg_color, 0.08); font-size: 12px; }
+entry, spinbutton { border-radius: 7px; }
+.action { font-size: 14px; }
+.layout-selected { outline: 2px solid @accent_color; outline-offset: 2px; }

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+forma_entry=$0
+case "$forma_entry" in
+    */*) ;;
+    *) forma_entry=$(command -v -- "$forma_entry") ;;
+esac
+if command -v readlink >/dev/null 2>&1; then
+    forma_entry=$(readlink -f -- "$forma_entry")
+fi
+forma_directory=$(CDPATH= cd -- "$(dirname -- "$forma_entry")" && pwd -P)
+exec "$forma_directory/scripts/launch.sh" "$forma_directory" "$@"

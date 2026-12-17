@@ -1,0 +1,82 @@
+name: Bug report
+description: Report a reproducible problem in Forma.
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Describe one problem and the smallest steps that reproduce it.
+        For a potential vulnerability, follow SECURITY.md and use the repository's Security tab when private reporting is enabled.
+        Remove credentials and personal project contents from logs or attachments.
+  - type: input
+    id: version
+    attributes:
+      label: Forma version or commit
+      description: Use ./forma --version for a built installation, or give the source commit you used.
+      placeholder: "1.0.0, or a Git commit ID"
+    validations:
+      required: true
+  - type: dropdown
+    id: installation
+    attributes:
+      label: Installation
+      options:
+        - GitHub Release binary archive
+        - Built from a source checkout
+        - Source ZIP without a native build yet
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: launch-environment
+    attributes:
+      label: Where Forma runs
+      options:
+        - Native Linux desktop
+        - Vanilla OS VSO subsystem
+        - Another container or subsystem
+        - Not sure
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: System and launch method
+      description: Include the distribution/version, desktop session, and exact command or menu item used to start Forma. If using VSO, distinguish the host from the subsystem.
+      placeholder: "OS/version; GNOME/KDE/etc.; Wayland/X11; ./forma or application-menu launch"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the button or command that triggers the error. A small project JSON or screenshot can help.
+      placeholder: |
+        1. Open...
+        2. Select...
+        3. Observe...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Copy the exact error message when available.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics and relevant log
+      description: Paste ./forma --doctor output from the same environment, and the relevant part of the latest build.log for a build failure. If diagnostics cannot start, include that error instead.
+      render: text
+    validations:
+      required: false

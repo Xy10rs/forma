@@ -1,0 +1,14 @@
+* text=auto eol=lf
+*.png binary
+*.svg text
+*.rs text
+*.toml text
+*.lock text
+*.sh text eol=lf
+*.py text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text
+
+# Preserve the exact upstream license bytes recorded in licenses/index.json.
+/licenses/** -text

@@ -1,0 +1,67 @@
+mod appearance;
+mod i18n;
+mod jobs;
+// The model is shared with the editor; this runtime uses only part of it.
+#[allow(dead_code)]
+mod model;
+mod runtime;
+mod scripting;
+mod toolchain;
+use gtk::prelude::*;
+fn main() {
+    let p = model::Project::parse(include_str!("../project.json")).expect("Invalid project");
+    i18n::set_language(&p.language);
+    let app = adw::Application::builder()
+        .application_id("io.forma.Output")
+        .flags(gtk::gio::ApplicationFlags::NON_UNIQUE)
+        .build();
+    app.connect_shutdown(|_| jobs::terminate_all());
+    app.connect_activate(move |a| {
+        adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
+        let w = runtime::preview(a, &p, true);
+        if std::env::var_os("FORMA_TEST").is_some() {
+            if let Ok(expected) = std::env::var("FORMA_EXPECT_TEXT") {
+                let mut pending = vec![w.clone().upcast::<gtk::Widget>()];
+                let mut labels = vec![];
+                while let Some(widget) = pending.pop() {
+                    if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
+                        entry.set_text("проверка");
+                        entry.emit_activate();
+                    }
+                    if let Ok(label) = widget.clone().downcast::<gtk::Label>() {
+                        labels.push(label)
+                    }
+                    let mut child = widget.first_child();
+                    while let Some(next) = child {
+                        child = next.next_sibling();
+                        pending.push(next)
+                    }
+                }
+                let started = std::time::Instant::now();
+                gtk::glib::timeout_add_local(std::time::Duration::from_millis(50), move || {
+                    if labels
+                        .iter()
+                        .filter(|label| label.text() == expected)
+                        .count()
+                        >= 2
+                    {
+                        println!("EXPORTED PYTHON AND RUST OK");
+                        w.close();
+                        return gtk::glib::ControlFlow::Break;
+                    }
+                    assert!(
+                        started.elapsed() < std::time::Duration::from_secs(10),
+                        "Exported code did not produce expected output"
+                    );
+                    gtk::glib::ControlFlow::Continue
+                });
+            } else {
+                gtk::glib::timeout_add_local_once(
+                    std::time::Duration::from_millis(650),
+                    move || w.close(),
+                );
+            }
+        }
+    });
+    app.run();
+}

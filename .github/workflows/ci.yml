@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Rust, launchers, GUI, and exports
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3 dbus-x11
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          toolchain=$(python3 -c 'import tomllib; print(tomllib.load(open("rust-toolchain.toml", "rb"))["toolchain"]["channel"])')
+          rustup toolchain install "$toolchain" --profile minimal --component rustfmt
+          rustc --version
+          cargo --version
+
+      - name: Check Rust formatting
+        run: |
+          cargo fmt --all -- --check
+          cargo fmt --manifest-path example/Cargo.toml --all -- --check
+
+      - name: Test launchers and packaging helpers
+        run: python3 -m unittest discover -s tests -p 'test_*.py'
+
+      - name: Test Rust, both UI languages, and generated applications
+        env:
+          FORMA_TEST_PATH: /usr/bin:/bin
+        run: dbus-run-session -- sh tests/check.sh
+
+      - name: Check the tracked example
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: cargo check --locked --manifest-path example/Cargo.toml
+
+      - name: Check dependency notices
+        run: python3 scripts/generate_notices.py --check
+
+  msrv:
+    name: Minimum supported Rust
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3
+
+      - name: Check the declared minimum Rust version
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          minimum=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["rust-version"])')
+          case "$minimum" in
+            *.*.*) ;;
+            *.*) minimum="$minimum.0" ;;
+            *) printf 'Unsupported rust-version: %s\n' "$minimum" >&2; exit 1 ;;
+          esac
+          rustup toolchain install "$minimum" --profile minimal
+          cargo +"$minimum" check --locked --all-targets
+          cargo +"$minimum" check --locked --all-targets --manifest-path example/Cargo.toml

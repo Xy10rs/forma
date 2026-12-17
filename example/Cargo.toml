@@ -1,0 +1,16 @@
+[package]
+name="forma-example"
+version="1.0.0"
+edition="2024"
+rust-version="1.92"
+description="A visual studio for building small GTK applications with connected blocks"
+license="MIT"
+[dependencies]
+gtk={package="gtk4",version="0.11",features=["v4_6"]}
+adw={package="libadwaita",version="0.9"}
+serde={version="1",features=["derive"]}
+serde_json="1"
+[profile.dev]
+debug=0
+[profile.release]
+strip=true

@@ -69,7 +69,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3 dbus-x11
+            build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3 dbus-x11 \
+            dpkg-dev rpm binutils desktop-file-utils cpio xz-utils
 
       - name: Install the pinned Rust toolchain
         run: |
@@ -79,6 +80,8 @@ jobs:
           cargo --version
 
       - name: Build, test, and package the optimized release
+        env:
+          FORMA_NATIVE_PACKAGES: '1'
         run: dbus-run-session -- sh scripts/build_release.sh dist
 
       - name: Upload verified release assets
@@ -90,6 +93,10 @@ jobs:
             dist/Forma-${{ steps.version.outputs.version }}-linux-x86_64.zip.sha256
             dist/Forma-${{ steps.version.outputs.version }}-source.zip
             dist/Forma-${{ steps.version.outputs.version }}-source.zip.sha256
+            dist/forma_${{ steps.version.outputs.version }}-1_amd64.deb
+            dist/forma_${{ steps.version.outputs.version }}-1_amd64.deb.sha256
+            dist/forma-${{ steps.version.outputs.version }}-1.x86_64.rpm
+            dist/forma-${{ steps.version.outputs.version }}-1.x86_64.rpm.sha256
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -116,6 +123,8 @@ jobs:
           cd dist
           sha256sum --check --strict "Forma-$RELEASE_VERSION-linux-x86_64.zip.sha256"
           sha256sum --check --strict "Forma-$RELEASE_VERSION-source.zip.sha256"
+          sha256sum --check --strict "forma_${RELEASE_VERSION}-1_amd64.deb.sha256"
+          sha256sum --check --strict "forma-${RELEASE_VERSION}-1.x86_64.rpm.sha256"
 
       - name: Read the release notes from the verified source archive
         env:
@@ -162,6 +171,11 @@ jobs:
           releases=$(gh api --paginate --slurp "repos/$GH_REPO/releases?per_page=100")
           existing=$(printf '%s' "$releases" | jq --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag)] | length')
           if [ "$existing" != 0 ]; then
+            published=$(printf '%s' "$releases" | jq --arg tag "$RELEASE_TAG" '[.[][] | select(.tag_name == $tag and .draft == false)] | length')
+            if [ "$existing" = 1 ] && [ "$published" = 1 ]; then
+              printf 'Release %s is already published. Verification passed; its assets were left unchanged.\n' "$RELEASE_TAG" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
             printf 'A release or draft already exists for %s. Review it before retrying.\n' "$RELEASE_TAG" >&2
             exit 1
           fi
@@ -172,4 +186,8 @@ jobs:
             "dist/Forma-$RELEASE_VERSION-linux-x86_64.zip" \
             "dist/Forma-$RELEASE_VERSION-linux-x86_64.zip.sha256" \
             "dist/Forma-$RELEASE_VERSION-source.zip" \
-            "dist/Forma-$RELEASE_VERSION-source.zip.sha256"
+            "dist/Forma-$RELEASE_VERSION-source.zip.sha256" \
+            "dist/forma_${RELEASE_VERSION}-1_amd64.deb" \
+            "dist/forma_${RELEASE_VERSION}-1_amd64.deb.sha256" \
+            "dist/forma-${RELEASE_VERSION}-1.x86_64.rpm" \
+            "dist/forma-${RELEASE_VERSION}-1.x86_64.rpm.sha256"

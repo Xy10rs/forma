@@ -19,13 +19,23 @@ Forma is a GTK4 application written in Rust. Connect events and data, arrange th
 - **English and Russian:** English is the default; project signal language is preserved independently of the editor language. Dark, Light and System themes are available.
 - **Project protection:** atomic JSON saves, a previous-version `.bak`, recovery records and ten recent files.
 - **Source export and diagnostics:** build independent applications, inspect environment problems, and open build logs.
-- **Vanilla OS support:** a launcher that can use an existing VSO subsystem, plus current-user application-menu installation.
+- **Linux packaging:** Debian, Fedora and AppImage downloads, plus desktop-menu integration.
 
 ## Run a binary release
 
-Use the Linux x86-64 archive attached in this repository's **Releases** tab, such as `Forma-1.0.0-linux-x86_64.zip`. If no binary release has been published yet, build from source below.
+Choose a Linux x86-64 download from [Releases](https://github.com/Xy10rs/forma/releases):
 
-Extract the whole archive into a permanent folder, open a terminal there, and run:
+| Format | Download | Use |
+| --- | --- | --- |
+| Debian | [forma_1.0.0-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.0.0/forma_1.0.0-1_amd64.deb) | System package for Debian 13. |
+| Fedora | [forma-1.0.0-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.0.0/forma-1.0.0-1.x86_64.rpm) | System package targeting Fedora 44 and 45. |
+| AppImage | [Forma-1.0.0-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-x86_64.AppImage) | Portable editor with bundled GTK/Libadwaita runtime libraries. |
+| ZIP | [Forma-1.0.0-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-linux-x86_64.zip) | Extractable editor, examples, source and notices; uses system GTK libraries. |
+| Source | [Forma-1.0.0-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-source.zip) | Build the application yourself. |
+
+Each download has a matching `.sha256` file. [Package installation and compatibility](docs/PACKAGES.md) covers Debian/Fedora commands, AppImage requirements, the FUSE-free extraction fallback, removal and verification. The AppImage's native-library source companion is supplied in the same release.
+
+For the ZIP, extract the whole archive into a permanent folder, open a terminal there, and run:
 
 ```sh
 ./forma --doctor
@@ -56,7 +66,7 @@ sudo apt update
 sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3
 ```
 
-On Vanilla OS, install development tools inside the intended VSO environment using [the installation guide](docs/INSTALL.md).
+See [the installation guide](docs/INSTALL.md) for distribution packages and container environments.
 
 Build the editor and place it where the launcher expects it:
 
@@ -70,18 +80,9 @@ cp target/release/forma bin/forma-studio
 
 For development, `cargo run --locked -- --language en` starts the editor directly. The first build needs network access to the locked Rust dependencies or a populated Cargo cache. Source code and development files are separate from the system's installed runtime libraries; an older distribution may require a local build even when it supports the enabled GTK API.
 
-## Vanilla OS and desktop installation
+## Desktop installation
 
-The public launcher selects an existing VSO native subsystem when started on a Vanilla OS host. Inside a container it uses the current environment. It does not create subsystems or install packages. Explicit launch modes must come before application arguments:
-
-```sh
-./forma --vso --doctor
-./forma --native --language en
-```
-
-Keep Forma, Cargo, `cc` and GTK development files in the same environment. If a compiler works in a VSO terminal but a build fails from the desktop, start Forma in that terminal and compare its environment report.
-
-After obtaining or building the native executable, add Forma to the current user's application menu with:
+The Debian and Fedora packages install a desktop-menu entry automatically. For a ZIP download or a local build, add Forma to the current user's application menu with:
 
 ```sh
 ./install-desktop.sh
@@ -158,7 +159,7 @@ Application, Shell, Widget and Extension projects run as their own GTK windows. 
 
 [CONTRIBUTING.md](CONTRIBUTING.md) describes the source workflow and checks. GitHub Actions is configured for Ubuntu 24.04, Rust 1.100.1, both interface languages and a separate Rust 1.92.0 minimum-version check. Hosted workflow results exist only after the repository is pushed and the workflows run.
 
-The [current preparation checks](docs/GITHUB_VALIDATION.md) record local verification of this source package. The [1.0.0 validation record](docs/RELEASE_CHECKLIST.md) preserves the earlier local release checks on Debian 13. Neither is evidence that the newly added GitHub workflows have run. The GTK fixture exercises rendering and application behavior without physical input or system portals. VSO routing has mocked tests; full host-to-VSO startup and native desktop services require target-system validation.
+The [preparation checks](docs/GITHUB_VALIDATION.md), [1.0.0 validation record](docs/RELEASE_CHECKLIST.md) and [package validation](docs/PACKAGING_VALIDATION.md) document local checks. Hosted results are available in [GitHub Actions](https://github.com/Xy10rs/forma/actions). The GTK fixture exercises rendering and application behavior without physical input or system portals; desktop integration still needs target-system validation.
 
 To build and check both release archives locally, use the [maintainer environment](CONTRIBUTING.md#development-environment), including Python 3.11 or newer:
 

@@ -5,6 +5,7 @@ set -eu
 usage() {
     printf '%s\n' 'Usage: sh scripts/build_release.sh [OUTPUT_DIR]'
     printf '%s\n' 'Builds and tests the pinned Rust toolchain, then writes binary/source ZIPs and SHA256 files.'
+    printf '%s\n' 'Set FORMA_NATIVE_PACKAGES=1 to also build Debian and RPM packages (requires packaging tools).'
 }
 
 case "$#" in
@@ -31,6 +32,18 @@ for forma_command in cargo rustc python3 cc pkg-config timeout; do
         exit 1
     fi
 done
+case "${FORMA_NATIVE_PACKAGES:-0}" in
+    0) ;;
+    1)
+        for forma_command in dpkg-deb rpm rpmbuild readelf desktop-file-validate; do
+            if ! command -v "$forma_command" >/dev/null 2>&1; then
+                printf 'Native packaging command is missing: %s. See docs/PACKAGES.md.\n' "$forma_command" >&2
+                exit 1
+            fi
+        done
+        ;;
+    *) printf '%s\n' 'FORMA_NATIVE_PACKAGES must be 0 or 1.' >&2; exit 2 ;;
+esac
 forma_python=$(command -v python3)
 forma_toolchain=$("$forma_python" -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("rust-toolchain.toml").read_text())["toolchain"]["channel"])')
 RUSTUP_TOOLCHAIN=$forma_toolchain
@@ -93,6 +106,9 @@ if ! grep -q '^EXPORTED PYTHON AND RUST OK' "$forma_log"; then
 fi
 
 "$forma_python" scripts/generate_notices.py
+if [ "${FORMA_NATIVE_PACKAGES:-0}" = 1 ]; then
+    "$forma_python" scripts/package_native.py "$forma_output" --format all
+fi
 "$forma_python" scripts/package_release.py "$forma_output/Forma-$forma_version-linux-x86_64.zip"
 "$forma_python" scripts/package_source.py "$forma_output/Forma-$forma_version-source.zip"
 printf 'Release files are ready in %s\n' "$forma_output"

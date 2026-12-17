@@ -88,3 +88,5 @@ Discuss ideas and code respectfully, provide concrete examples, and avoid person
 ## Preparing a release
 
 See [the maintainer release guide](docs/GITHUB_RELEASE.md) or [the Russian first-publish guide](docs/GITHUB_RELEASE.ru.md). The release workflow prepares a **draft** with downloadable assets. A repository owner reviews it before choosing **Publish release**.
+
+The tag workflow builds ZIP, Debian and RPM packages. [PACKAGES.md](docs/PACKAGES.md) describes the additional packaging tools and installation checks. AppImages use an explicitly pinned native-library inventory and a matching source companion; keep those outputs together. Preserve the project's AI-assistance disclosure in the README, package documentation and release notes.

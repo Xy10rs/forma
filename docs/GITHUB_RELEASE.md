@@ -1,8 +1,6 @@
 # Publish the source repository and prepare a GitHub release
 
-This guide is for the repository owner. The prepared source archive contains the project, screenshots, licenses, tests and hidden `.github` configuration. It contains no Git history, remote URL or native executables. A repository owner and URL are deliberately not assumed.
-
-The commands below create and upload a repository only when you run them. Creating the source package has not published anything to GitHub.
+This guide is for maintainers of [Xy10rs/forma](https://github.com/Xy10rs/forma). The prepared source archive contains the project, screenshots, licenses, tests and hidden `.github` configuration, without Git history or native executables. The first-repository commands below are for a new copy or fork; skip repository creation when working in the existing project.
 
 ## 1. Check the local source
 
@@ -32,6 +30,14 @@ For version 1.0.0, the expected outputs are:
 
 - `Forma-1.0.0-linux-x86_64.zip` and `Forma-1.0.0-linux-x86_64.zip.sha256`.
 - `Forma-1.0.0-source.zip` and `Forma-1.0.0-source.zip.sha256`.
+
+With the [native packaging tools](PACKAGES.md#rebuild-system-packages) installed, enable Debian and RPM output:
+
+```sh
+FORMA_NATIVE_PACKAGES=1 sh scripts/build_release.sh ./dist
+```
+
+This also produces `forma_1.0.0-1_amd64.deb`, `forma-1.0.0-1.x86_64.rpm` and their `.sha256` files. The AppImage and corresponding native-library source companion are built separately from a pinned library inventory; attach both before publishing a release that advertises an AppImage.
 
 The script builds the native editor and example from source, checks the CLI and environment, runs the unit/Python/English/Russian GTK scenarios, refreshes dependency notices, and packages both archives. It has no skip-tests mode. A packaging-only source snapshot can also be created with `python3 scripts/package_source.py`; that command does not establish that a native build passed.
 
@@ -114,7 +120,7 @@ git push origin v1.0.0
 
 Create the tag on the reviewed, committed source. Pushing it exposes that tag to the repository's audience and triggers the release workflow.
 
-The workflow builds and checks the archives, reads the release body from `docs/releases/v1.0.0.md`, then a separate write-enabled job creates a **draft GitHub Release** and attaches the four ZIP/checksum assets. For later versions, prepare a nonempty `docs/releases/<tag>.md` before tagging. It uses the repository's automatic `GITHUB_TOKEN`; the supplied workflow does not require you to add a personal access token. It does not publish the draft or overwrite an existing release.
+The workflow builds and checks the ZIP, DEB and RPM distributions, reads the release body from `docs/releases/v1.0.0.md`, then a separate write-enabled job creates a **draft GitHub Release** and attaches those eight package/checksum assets. For later versions, prepare a nonempty `docs/releases/<tag>.md` before tagging. It uses the repository's automatic `GITHUB_TOKEN`; the supplied workflow does not require you to add a personal access token. It does not publish the draft or overwrite an existing release. If a matching release is already public, successful verification is recorded and its existing assets are retained.
 
 For an existing remote tag with no release yet, you can start the workflow manually:
 
@@ -130,7 +136,7 @@ The manual command is documented in [gh workflow run](https://cli.github.com/man
 
 Open **Releases** and inspect the draft for `v1.0.0`. Its ready-to-edit body is maintained in [docs/releases/v1.0.0.md](releases/v1.0.0.md).
 
-Verify the version, workflow result, attached binary/source archives and checksums. Test the downloaded binary in the intended environment and retain the documented platform limitations. Then choose **Publish release** yourself. Until that step, it remains a draft.
+Verify the version, workflow result, attached packages and checksums. Add the separately built AppImage and its matching source companion if they are listed in the release notes. Retain the prominent AI-assistance disclosure in the release body. Test downloaded packages in the intended environment and retain the documented platform limitations. Then choose **Publish release**. Until that step, it remains a draft.
 
 The prepared binary archive and GitHub's automatically generated **Source code** downloads serve different purposes: the latter contain source, not the compiled editor. Keep the Linux binary ZIP attached as a release asset.
 

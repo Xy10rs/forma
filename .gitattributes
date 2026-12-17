@@ -12,3 +12,4 @@
 
 # Preserve the exact upstream license bytes recorded in licenses/index.json.
 /licenses/** -text
+/licenses/** linguist-vendored

@@ -51,6 +51,7 @@ TREE_SUFFIXES = {
     "licenses": None,
 }
 GITHUB_SUFFIXES = {".yml", ".yaml", ".md", ".txt", ".json", ".toml", ".sh", ".py", ".js", ".mjs", ".cjs"}
+PACKAGING_SUFFIXES = {".yml", ".yaml", ".md", ".txt", ".json", ".toml", ".sh", ".py", ".desktop", ".svg", ".png", ".spec", ".control", ".in", ".conf"}
 EXCLUDED_NAMES = {
     "target", "dist", "outputs", ".git", ".hg", ".svn", "node_modules",
     ".venv", "venv", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
@@ -122,7 +123,7 @@ def tree_files(root: Path, name: str, suffixes: set[str] | None) -> list[Path]:
                 continue
             if path.is_symlink():
                 raise PackagingError(f"Symlinks are not archive inputs: {relative}")
-            if suffixes is None or path.suffix.lower() in suffixes or child in {"CODEOWNERS", ".gitignore"}:
+            if suffixes is None or path.suffix.lower() in suffixes or child in {"CODEOWNERS", ".gitignore", "AppRun"}:
                 regular_file(root, relative)
                 result.append(relative)
     return result
@@ -179,6 +180,8 @@ def collect_files(root: Path, *, source: bool) -> list[Path]:
     # Preserve hidden repository settings with the included source in either ZIP.
     if (root / ".github").exists() or (root / ".github").is_symlink():
         files.update(tree_files(root, ".github", GITHUB_SUFFIXES))
+    if (root / "packaging").exists() or (root / "packaging").is_symlink():
+        files.update(tree_files(root, "packaging", PACKAGING_SUFFIXES))
     if not source:
         for name in BINARY_FILES:
             path = regular_file(root, name)

@@ -51,6 +51,9 @@ class PackagingTests(unittest.TestCase):
         self.binary_inputs()
         self.write(".github/workflows/ci.yml", "name: CI\n")
         self.write(".github/ISSUE_TEMPLATE/bug.md", "Bug report\n")
+        self.write("packaging/appimage/AppRun", "#!/bin/sh\nexec forma \"$@\"\n", 0o755)
+        self.write("packaging/appimage/forma.desktop", "[Desktop Entry]\nType=Application\n")
+        self.write("packaging/appimage/old.AppImage", "MUST NOT SHIP")
         self.write(".gitignore", "target/\n")
         self.write("rust-toolchain.toml", '[toolchain]\nchannel="1.100.1"\n')
         self.write("scripts/launch.sh", "#!/bin/sh\nexit 0\n", 0o751)
@@ -66,13 +69,15 @@ class PackagingTests(unittest.TestCase):
             names = {name.removeprefix(prefix) for name in archive.namelist()}
             self.assertIn(".github/workflows/ci.yml", names)
             self.assertIn(".github/ISSUE_TEMPLATE/bug.md", names)
+            self.assertIn("packaging/appimage/AppRun", names)
+            self.assertIn("packaging/appimage/forma.desktop", names)
             self.assertIn(".gitignore", names)
             self.assertIn("rust-toolchain.toml", names)
             self.assertNotIn("bin/forma-studio", names)
             self.assertNotIn("example/forma_output", names)
             for name in names:
                 self.assertNotIn(b"MUST NOT SHIP", archive.read(prefix + name))
-            for name, mode in (("scripts/launch.sh", 0o751), ("src/main.rs", 0o640)):
+            for name, mode in (("scripts/launch.sh", 0o751), ("src/main.rs", 0o640), ("packaging/appimage/AppRun", 0o755)):
                 self.assertEqual(archive.getinfo(prefix + name).external_attr >> 16 & 0o777, mode)
             self.assertTrue(all(info.date_time == packaging.archive_time(1700000001) for info in archive.infolist()))
 

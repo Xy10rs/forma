@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Forma
+Comment=Build GTK applications visually
+Exec=forma-studio %f
+Icon=io.forma.Studio
+Terminal=false
+Categories=Development;GUIDesigner;
+StartupNotify=true
+StartupWMClass=io.forma.Studio

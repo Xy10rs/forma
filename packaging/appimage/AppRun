@@ -1,0 +1,40 @@
+#!/bin/sh
+# Keep private GTK libraries out of the environment inherited by Cargo/Python.
+set -eu
+APPDIR=${APPDIR:-$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)}
+export APPDIR
+loader=/lib64/ld-linux-x86-64.so.2
+if [ ! -x "$loader" ]; then
+    loader=/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+fi
+if [ ! -x "$loader" ]; then
+    printf '%s\n' 'Forma requires x86-64 Linux with the GNU C library (glibc).' >&2
+    exit 1
+fi
+libs=$APPDIR/usr/lib
+export XDG_DATA_DIRS="$APPDIR/usr/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+export GSETTINGS_SCHEMA_DIR="$APPDIR/usr/share/glib-2.0/schemas"
+export GDK_PIXBUF_MODULEDIR="$libs/gdk-pixbuf-2.0/2.10.0/loaders"
+export FONTCONFIG_FILE="$APPDIR/etc/fonts/fonts.conf"
+# Cairo avoids depending on a particular host's Vulkan/OpenGL driver ABI.
+# A user may opt into their preferred GTK renderer with GSK_RENDERER.
+export GSK_RENDERER=${GSK_RENDERER:-cairo}
+cache=$(mktemp -d "${TMPDIR:-/tmp}/forma-appimage.XXXXXX")
+child=
+cleanup() { rm -rf -- "$cache"; }
+forward_signal() {
+    if [ -n "$child" ]; then kill -TERM "$child" 2>/dev/null || :; fi
+}
+trap cleanup EXIT
+trap forward_signal HUP INT TERM
+export GDK_PIXBUF_MODULE_FILE="$cache/loaders.cache"
+"$loader" --library-path "$libs" "$APPDIR/usr/bin/gdk-pixbuf-query-loaders" > "$GDK_PIXBUF_MODULE_FILE"
+"$loader" --library-path "$libs" "$APPDIR/usr/bin/forma-studio" "$@" &
+child=$!
+status=0
+wait "$child" || status=$?
+# A trapped signal may interrupt wait before the child has exited.
+if kill -0 "$child" 2>/dev/null; then
+    wait "$child" || status=$?
+fi
+exit "$status"

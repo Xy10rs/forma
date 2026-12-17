@@ -1,0 +1,150 @@
+# Linux packages
+
+> **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
+
+Download packages from [Xy10rs/forma Releases](https://github.com/Xy10rs/forma/releases). All prebuilt application downloads are for **Linux x86-64** (`amd64` in Debian package names). Forma remains an ordinary GTK desktop application; installation does not replace the desktop shell.
+
+## Choose a download
+
+| Download | Intended system | Runtime libraries |
+| --- | --- | --- |
+| `forma_1.0.0-1_amd64.deb` | Debian 13 | Installed by APT as declared dependencies. |
+| `forma-1.0.0-1.x86_64.rpm` | Fedora 44 or 45 | Installed by DNF as declared dependencies. |
+| `Forma-1.0.0-x86_64.AppImage` | Linux x86-64 with glibc 2.39 or newer | GTK/Libadwaita and supporting libraries are bundled; glibc and graphics/desktop services come from the host. |
+| `Forma-1.0.0-linux-x86_64.zip` | Linux with compatible GTK/Libadwaita installed | Uses system libraries. |
+| `Forma-1.0.0-source.zip` | A supported Linux build environment | Requires a local build. |
+
+The native packages use a conservative Debian 13-era dependency floor: glibc 2.41, GTK 4.18, Libadwaita 1.7 and GLib 2.84. These package requirements are stricter than the source project's enabled minimum GTK API. Older distributions may need a local build. The RPM is provided by this project; it is not an official Fedora repository package.
+
+The current Debian release and its component versions are documented in [Debian's release information](https://www.debian.org/releases/) and [Debian 13 release notes](https://www.debian.org/News/2025/20250809). Fedora's current package versions are available in the [Fedora package index](https://packages.fedoraproject.org/).
+
+## Verify a download
+
+Download the asset and its matching `.sha256` sidecar into the same directory. For example:
+
+```sh
+sha256sum --check forma_1.0.0-1_amd64.deb.sha256
+sha256sum --check forma-1.0.0-1.x86_64.rpm.sha256
+sha256sum --check Forma-1.0.0-x86_64.AppImage.sha256
+```
+
+Run only the commands for files you downloaded. Each must report `OK`. These hashes detect corruption or a mismatch between files; they are not package-signing certificates.
+
+## Debian
+
+Open a terminal in the download directory:
+
+```sh
+sudo apt install ./forma_1.0.0-1_amd64.deb
+forma --doctor
+forma
+```
+
+APT resolves the declared runtime dependencies. A desktop-menu entry is also installed. The package places the application under `/usr/lib/forma` and the command launcher at `/usr/bin/forma`.
+
+To remove the package:
+
+```sh
+sudo apt remove forma
+```
+
+Your projects and current-user settings are outside the package payload and are retained.
+
+## Fedora
+
+Open a terminal in the download directory:
+
+```sh
+sudo dnf install ./forma-1.0.0-1.x86_64.rpm
+forma --doctor
+forma
+```
+
+DNF resolves the runtime dependencies. The package installs the same application layout and desktop-menu entry as the Debian package. It is a standalone release RPM, not a configured update repository.
+
+To remove it:
+
+```sh
+sudo dnf remove forma
+```
+
+## AppImage
+
+Make the downloaded file executable and launch it:
+
+```sh
+chmod +x Forma-1.0.0-x86_64.AppImage
+./Forma-1.0.0-x86_64.AppImage --version
+./Forma-1.0.0-x86_64.AppImage
+```
+
+The AppImage includes GTK/Libadwaita runtime libraries and resources, including a fallback font. Its bundled ELF files require **glibc 2.39 or newer** on the host. It also needs a graphical session and the host's graphics stack. Bundling libraries does not make an x86-64 application run on ARM or on every historical Linux distribution.
+
+If the host cannot mount AppImages through FUSE, extract it instead:
+
+```sh
+./Forma-1.0.0-x86_64.AppImage --appimage-extract
+./squashfs-root/AppRun --version
+./squashfs-root/AppRun
+```
+
+Keep the extracted directory together. An AppImage is not registered as a system package; remove its file or extracted directory when you no longer need it.
+
+The companion `Forma-1.0.0-AppImage-sources.tar.xz` contains the corresponding native-library source archives and their inventory. Bundled-library notices are included in the AppImage. Forma's application code and Rust dependency notices are also available in the source ZIP. The extracted AppDir can be inspected and its shared libraries replaced; consult the included build instructions when rebuilding components.
+
+## Language and development tools
+
+English is the default. Use Settings or launch with Russian selected:
+
+```sh
+forma --language ru
+```
+
+For AppImage, pass the same arguments to its executable.
+
+Runtime packaging does not install a Rust development environment. Building generated applications needs Rust/Cargo 1.92 or newer, a compiler/linker available as `cc`, `pkg-config`, and GTK/Libadwaita development packages **in the same environment as Forma**. Python blocks need `python3` and any imported modules. See [INSTALL.md](INSTALL.md) for development packages and Vanilla OS VSO routing.
+
+## Validation scope
+
+Package checks cover metadata, payload paths, executable modes, extraction, checksums and application startup in the available test environment. A headless GTK fixture can exercise the application without a physical desktop. These checks do not establish complete hardware, portal or desktop integration coverage on every Debian or Fedora installation. Exact results are recorded in [PACKAGING_VALIDATION.md](PACKAGING_VALIDATION.md) and the associated GitHub Actions runs.
+
+## Rebuild system packages
+
+After installing the [maintainer environment](../CONTRIBUTING.md#development-environment), add the native packaging tools on a Debian/Ubuntu build system:
+
+```sh
+sudo apt install dpkg-dev rpm binutils desktop-file-utils cpio xz-utils
+FORMA_NATIVE_PACKAGES=1 sh scripts/build_release.sh dist
+```
+
+This builds and tests the editor and example, then writes DEB, RPM, binary ZIP, source ZIP and checksum sidecars. To repackage already verified binaries without claiming a new application test run:
+
+```sh
+python3 scripts/package_native.py dist --format all
+```
+
+GitHub's tag workflow produces these system packages and ZIPs. AppImages use a separately pinned native-library set and a matching source inventory; build and attach the AppImage and its source companion together. Replacing bundled libraries requires refreshing that inventory and supplying the corresponding source archives.
+
+## Rebuild the AppImage
+
+The AppImage builder uses official `appimagetool` and type-2 runtime downloads pinned by version and SHA-256 in `packaging/appimage/tools.json`. It verifies the downloaded bytes before execution. No FUSE mount is needed while building.
+
+Build the editor and example first. Then use a Debian userspace with the GTK/Libadwaita libraries, Adwaita icons, GSettings schemas, DejaVu fonts and SVG/GdkPixbuf loaders installed. The builder also needs Python 3.11+, `dpkg-deb`/`dpkg-query`, `readelf`, `ldd`, `desktop-file-validate`, `glib-compile-schemas` and `gdk-pixbuf-query-loaders`. A typical Debian build system needs these packages in addition to the maintainer environment:
+
+```sh
+sudo apt install binutils file desktop-file-utils libglib2.0-bin libgdk-pixbuf2.0-bin \
+  adwaita-icon-theme gsettings-desktop-schemas fonts-dejavu-core librsvg2-common
+python3 scripts/package_appimage.py dist/Forma-1.0.0-x86_64.AppImage
+```
+
+An extracted sysroot can be selected with `--sysroot /path/to/sysroot --debs-dir /path/to/debs`. Every copied library or resource must have Debian package provenance. Build tools and temporary AppDir files stay under the ignored `build/` directory by default.
+
+The resulting `build/appimage/bundle-manifest.json` records the exact package versions and native file checksums. The source companion builder must match that inventory against `packaging/appimage/source_manifest.json`; it rejects unrecorded versions instead of silently shipping unrelated sources. Source-download hashes and build/relink instructions are retained in the companion archive. For a new library set, update and review the source inventory before publishing either file.
+
+```sh
+python3 scripts/package_appimage_sources.py dist/Forma-1.0.0-AppImage-sources.tar.xz \
+  --bundle-manifest build/appimage/bundle-manifest.json \
+  --appdir build/appimage/Forma.AppDir
+```
+
+The first source build downloads the pinned upstream archives and Debian changes. A populated `--cache-dir` can be reused with `--offline`; missing or incorrect files still fail verification.

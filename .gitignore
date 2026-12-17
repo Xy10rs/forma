@@ -4,8 +4,16 @@ target
 /example/forma_output
 /dist/
 /outputs/
+/build/
 *.zip
 *.zip.sha256
+*.deb
+*.deb.sha256
+*.rpm
+*.rpm.sha256
+*.AppImage
+*.AppImage.sha256
+*-AppImage-sources.tar.*
 /SHA256SUMS
 
 # Generated GTK smoke-test exports and screenshots

@@ -1,5 +1,7 @@
 # Forma
 
+> **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
+
 **Build small Linux applications with connected blocks and a visual layout editor.**
 
 Forma is a GTK4 application written in Rust. Connect events and data, arrange the resulting interface, preview it, and export an independent Rust project or build a native executable.

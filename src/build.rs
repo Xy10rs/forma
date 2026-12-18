@@ -48,6 +48,10 @@ pub fn export(p: &Project, dir: &Path) -> Result<(), String> {
             dir.join("src/data_runtime_checks.rs"),
             include_str!("data_runtime_checks.rs"),
         )?;
+        fs::write(
+            dir.join("src/studio_runtime_checks.rs"),
+            include_str!("studio_runtime_checks.rs"),
+        )?;
         fs::write(dir.join("src/app_data.rs"), include_str!("app_data.rs"))?;
         fs::write(
             dir.join("src/record_list.rs"),
@@ -85,7 +89,8 @@ Forma's build.log records build output.
 
 ## Project and custom code
 
-project.json uses Forma project format v6 and preserves its signal language.
+project.json uses Forma project format v7 and preserves its signal language,
+screen hierarchy, events, property bindings, and reusable component snapshots.
 Open it in Forma to continue editing. Changes to project.json require a rebuild;
 changes to the exported Rust source do not automatically update the editor.
 User labels and source code are preserved exactly as authored.
@@ -108,6 +113,7 @@ Your own project content and custom code remain yours.
         fs::write(
             dir.join("src/main.rs"),
             r#"mod data_runtime_checks;
+mod studio_runtime_checks;
 mod app_data;
 mod record_list;
 mod appearance;
@@ -129,6 +135,7 @@ app.connect_activate(move |a|{
 adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
 let w=runtime::preview(a,&p,true);
 if std::env::var_os("FORMA_TEST").is_some(){
+    if std::env::var_os("FORMA_EXPECT_STUDIO").is_some() { studio_runtime_checks::run(a,true); }
     if let Ok(phase)=std::env::var("FORMA_EXPECT_PERSISTENCE") { data_runtime_checks::verify_export(&w,&p,&phase); }
     if std::env::var_os("FORMA_EXPECT_WORKFLOWS").is_some(){
         let mut pending=vec![w.clone().upcast::<gtk::Widget>()];

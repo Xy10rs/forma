@@ -60,7 +60,13 @@ impl Studio {
         let mut rows = Vec::new();
         let mut sections = Vec::new();
         for (title, kinds) in [
-            ("Interface", vec![1, 2, 7, 9, 18, 19, 20, 21, 23, 28]),
+            ("Containers", vec![29, 30, 31, 32, 39]),
+            (
+                "Interface",
+                vec![
+                    1, 2, 7, 9, 18, 19, 20, 21, 23, 28, 33, 34, 35, 36, 37, 38, 40, 41, 42,
+                ],
+            ),
             ("Text and data", vec![12, 13, 14, 22, 24, 25, 27]),
             ("Logic and events", vec![0, 3, 4, 15, 16, 17, 26]),
             ("System and code", vec![5, 6, 8, 10, 11]),
@@ -142,7 +148,9 @@ impl Studio {
         let cards = Panel::new(Vertical, 6);
         scroll.set_child(Some(&cards));
         body.append(&scroll);
-        let selected = Rc::new(Cell::new(Some(10usize)));
+        let studio_template = templates::CATALOG.len() + SCHEME_NAMES.len();
+        let default_template = if add_page { 10 } else { studio_template };
+        let selected = Rc::new(Cell::new(Some(default_template)));
         let mut choices = Vec::new();
         let language = i18n::language().to_owned();
         let catalog = templates::catalog(&language);
@@ -161,6 +169,9 @@ impl Studio {
                 i18n::in_language(&language, SCHEME_HELP[i]).into(),
             ));
         }
+        if !add_page {
+            descriptions.push((tr("Studio project").into(), tr("A complete two-screen workspace: nested interface, saved data, visual actions, property bindings and a reusable component.").into()));
+        }
         let mut previous_new: Option<gtk::Button> = None;
         for (index, (title, description)) in descriptions.into_iter().enumerate() {
             let card = gtk::Button::new();
@@ -174,10 +185,12 @@ impl Studio {
             content.append(&description_label);
             card.set_child(Some(&content));
             card.set_widget_name(&format!("template-{index}"));
-            if index == 10 {
+            if index == default_template {
                 card.add_css_class("suggested-action");
             }
-            if (10..templates::CATALOG.len()).contains(&index) {
+            if index == studio_template {
+                cards.prepend(&card);
+            } else if (10..templates::CATALOG.len()).contains(&index) {
                 cards.insert_child_after(&card, previous_new.as_ref());
                 previous_new = Some(card.clone());
             } else {
@@ -235,6 +248,23 @@ impl Studio {
                 } else {
                     i18n::language().into()
                 };
+                if !add_page && index == studio_template {
+                    let mut project = studio_demo::create(&language);
+                    project.kind = kind.selected() as usize;
+                    let custom_name = name.text().trim().to_owned();
+                    if !custom_name.is_empty() {
+                        project.name = custom_name;
+                    }
+                    let next = studio.clone();
+                    studio.confirm(move || {
+                        next.reset(project.clone(), None);
+                        next.workspace.set_visible_child_name("design");
+                    });
+                    if let Some(dialog) = weak.upgrade() {
+                        dialog.close();
+                    }
+                    return;
+                }
                 let mut page = if index < templates::CATALOG.len() {
                     templates::create(index, &language)
                 } else {
@@ -247,19 +277,25 @@ impl Studio {
                 if add_page {
                     let project = studio.p.borrow();
                     if project.pages.len() >= 128
-                        || project.pages.iter().map(|p| p.nodes.len()).sum::<usize>()
-                            + page.nodes.len()
-                            > 10_000
+                        || project.object_count() + page.nodes.len() > 10_000
                     {
                         studio.msg(tr("The project has reached its graph or block limit."));
                         return;
                     }
+                    let mut staged = project.clone();
                     drop(project);
-                    studio.edit(|p| {
-                        templates::attach_variables(index, p, &mut page);
-                        studio.page.set(p.pages.len());
-                        p.pages.push(page);
-                    });
+                    templates::attach_variables(index, &mut staged, &mut page);
+                    let next_page = staged.pages.len();
+                    staged.pages.push(page);
+                    if let Err(error) = serde_json::to_string(&staged)
+                        .map_err(|error| error.to_string())
+                        .and_then(|json| Project::parse(&json))
+                    {
+                        studio.msg(&error);
+                        return;
+                    }
+                    studio.edit(|project| *project = staged);
+                    studio.page.set(next_page);
                     studio.select(None);
                     studio.refresh();
                     studio.fit_graph();
@@ -416,7 +452,7 @@ impl Studio {
                 60000.,
                 100.,
             )],
-            18 | 20 => vec![
+            18 | 20 | 35 => vec![
                 ("Minimum", "minimum", node.config.minimum, -1e9, 1e9, 1.),
                 ("Maximum", "maximum", node.config.maximum, -1e9, 1e9, 1.),
             ],
@@ -431,7 +467,7 @@ impl Studio {
             _ => vec![],
         };
         let mut fields = fields;
-        if kind == 18 {
+        if matches!(kind, 18 | 35) {
             fields.push(("Step", "step", node.config.step, 0.001, 1e6, 0.1));
             fields.push(("Initial value", "number", node.config.number, -1e9, 1e9, 1.));
         }
@@ -462,6 +498,11 @@ impl Studio {
                 }
             });
             self.props.append(&spin);
+        }
+        if kind == 41 {
+            self.field("Link URL", &node.config.url, move |project, value| {
+                project.pages[page].nodes[index].config.url = value
+            });
         }
         if matches!(kind, 24 | 25 | 28) {
             self.props.append(&label(tr("Variable"), "dim-label"));
@@ -891,25 +932,17 @@ impl Studio {
     }
 
     pub fn duplicate_page(self: &Ui) {
-        let project = self.p.borrow();
-        let mut page = project.pages[self.page.get()].clone();
-        if project.pages.len() >= 128
-            || project.pages.iter().map(|p| p.nodes.len()).sum::<usize>() + page.nodes.len()
-                > 10_000
-        {
-            self.msg(tr("The project has reached its graph or block limit."));
-            return;
-        }
-        page.name = format!(
-            "{} {}",
-            page.name.chars().take(100).collect::<String>(),
-            tr("(copy)")
-        );
-        drop(project);
+        let mut result = Err(String::new());
         self.edit(|p| {
-            self.page.set(p.pages.len());
-            p.pages.push(page);
+            result = p.duplicate_page(self.page.get());
         });
+        match result {
+            Ok(page) => self.page.set(page),
+            Err(error) => {
+                self.msg(&error);
+                return;
+            }
+        }
         self.select(None);
         self.refresh();
     }
@@ -921,20 +954,16 @@ impl Studio {
         };
         let page = self.page.get();
         let fragment = workflow::copy_selection(&self.p.borrow().pages[page], index);
+        let copied: Vec<_> = fragment.nodes.iter().map(|node| node.id.clone()).collect();
         self.clipboard.replace(Some(fragment));
         if cut {
-            let group = self.p.borrow().pages[page].nodes[index].group.clone();
             self.edit(|p| {
-                let indices: Vec<_> = p.pages[page]
-                    .nodes
-                    .iter()
-                    .enumerate()
-                    .filter(|(i, n)| *i == index || !group.is_empty() && n.group == group)
-                    .map(|(i, _)| i)
-                    .collect();
-                for index in indices.into_iter().rev() {
-                    p.pages[page].remove(index);
+                for id in &copied {
+                    if let Some(index) = p.pages[page].node_index(id) {
+                        p.pages[page].remove(index);
+                    }
                 }
+                p.prune_references();
             });
             self.select(None);
         }
@@ -948,24 +977,19 @@ impl Studio {
             self.msg(tr("Copy a block or group first."));
             return;
         };
-        if self
-            .p
-            .borrow()
-            .pages
-            .iter()
-            .map(|p| p.nodes.len())
-            .sum::<usize>()
-            + fragment.nodes.len()
-            > 10_000
-        {
+        if self.p.borrow().object_count() + fragment.nodes.len() > 10_000 {
             self.msg(tr("This graph has reached its block limit."));
             return;
         }
         let page = self.page.get();
-        let mut result = Ok(Vec::new());
-        self.edit(|p| result = workflow::paste(&mut p.pages[page], &fragment));
+        let mut staged = self.p.borrow().clone();
+        let result = workflow::paste(&mut staged.pages[page], &fragment).and_then(|nodes| {
+            let json = serde_json::to_string(&staged).map_err(|error| error.to_string())?;
+            Project::parse(&json).map(|_| nodes)
+        });
         match result {
             Ok(nodes) => {
+                self.edit(|project| *project = staged);
                 self.select(nodes.first().copied());
                 self.msg(tr("Blocks pasted. Undo is available."));
             }

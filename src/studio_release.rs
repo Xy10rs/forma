@@ -1,5 +1,6 @@
 use crate::i18n::tr;
 use crate::project_store::{self, Preferences};
+use crate::workflow;
 use crate::{Panel, Project, Studio, Ui, Vertical, label, padded};
 use gtk::{gio, glib, prelude::*};
 use std::{
@@ -241,7 +242,7 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
             if let Some(index) = selected {
                 let page = studio.page.get();
                 studio.edit(|p| {
-                    p.pages[page].remove(index);
+                    p.remove_node(page, index);
                 });
                 studio.select(None);
             }
@@ -575,28 +576,25 @@ impl Studio {
         };
         let page = self.page.get();
         if self.p.borrow().pages[page].nodes.len() >= 2000
-            || self
-                .p
-                .borrow()
-                .pages
-                .iter()
-                .map(|p| p.nodes.len())
-                .sum::<usize>()
-                >= 10_000
+            || self.p.borrow().object_count() >= 10_000
         {
             self.msg(tr("This graph has reached its block limit."));
             return;
         }
-        let mut duplicate = self.p.borrow().pages[page].nodes[index].clone();
-        duplicate.x = (duplicate.x + 32.).min(3800.);
-        duplicate.y = (duplicate.y + 32.).min(2900.);
-        duplicate.layout.left = (duplicate.layout.left + 16).min(10000);
-        duplicate.layout.top = (duplicate.layout.top + 16).min(10000);
-        duplicate.group.clear();
-        let new_index = self.p.borrow().pages[page].nodes.len();
-        self.edit(|project| project.pages[page].nodes.push(duplicate));
-        self.select(Some(new_index));
-        self.msg(tr("Block duplicated without connections."));
+        let fragment = workflow::copy_selection(&self.p.borrow().pages[page], index);
+        let mut staged = self.p.borrow().clone();
+        let result = workflow::paste(&mut staged.pages[page], &fragment).and_then(|nodes| {
+            let json = serde_json::to_string(&staged).map_err(|error| error.to_string())?;
+            Project::parse(&json).map(|_| nodes)
+        });
+        match result {
+            Ok(nodes) => {
+                self.edit(|project| *project = staged);
+                self.select(nodes.first().copied());
+                self.msg(tr("Selection duplicated with its internal behavior."));
+            }
+            Err(error) => self.msg(&error),
+        }
     }
 
     fn trust_code(self: &Ui, callback: impl Fn() + 'static) {

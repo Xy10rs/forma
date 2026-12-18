@@ -1,9 +1,9 @@
 [package]
 name="forma-example"
-version="1.2.0"
+version="1.3.0"
 edition="2024"
 rust-version="1.92"
-description="A visual studio for building small GTK applications with connected blocks"
+description="A visual studio for designing Linux applications, behavior and data"
 license="MIT"
 [dependencies]
 gtk={package="gtk4",version="0.11",features=["v4_6"]}

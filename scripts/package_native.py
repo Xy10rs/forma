@@ -145,6 +145,8 @@ def stage_payload(root: Path, payload: Path, release: str, epoch: int) -> dict:
         if (root / name).exists():
             copy(root, name, doc / name)
     copy(root, "LICENSE", doc / "copyright")
+    for relative in tree_files(root, "examples", {".json", ".md"}):
+        copy(root, relative, doc / relative)
     for name, suffixes in (("licenses", None), ("docs", {".md", ".txt", ".png", ".svg", ".jpg", ".jpeg", ".webp", ".pdf"})):
         for relative in tree_files(root, name, suffixes):
             copy(root, relative, doc / relative)

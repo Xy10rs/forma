@@ -32,10 +32,14 @@ pub fn widget(node: &Node) -> gtk::Widget {
             }
             button.upcast()
         }
-        7 => gtk::CheckButton::with_label(&node.text).upcast(),
-        9 => {
+        7 | 34 => gtk::CheckButton::with_label(&node.text).upcast(),
+        9 | 36 => {
             let entry = gtk::Entry::new();
             entry.set_placeholder_text(Some(&node.text));
+            if node.kind == 36 {
+                entry.set_visibility(false);
+                entry.set_input_purpose(gtk::InputPurpose::Password);
+            }
             entry.upcast()
         }
         18 => {
@@ -73,10 +77,146 @@ pub fn widget(node: &Node) -> gtk::Widget {
         21 => return multiline(node).0.upcast(),
         23 => return list(node).0.upcast(),
         28 => return record_preview(node).upcast(),
+        29 | 30 => gtk::Box::new(
+            if node.kind == 30 {
+                gtk::Orientation::Horizontal
+            } else {
+                gtk::Orientation::Vertical
+            },
+            node.layout.spacing,
+        )
+        .upcast(),
+        31 => {
+            let grid = gtk::Grid::new();
+            grid.set_row_spacing(node.layout.spacing as u32);
+            grid.set_column_spacing(node.layout.spacing as u32);
+            grid.set_column_homogeneous(true);
+            grid.upcast()
+        }
+        32 => {
+            let frame = gtk::Frame::new(Some(&node.text));
+            frame.set_child(Some(&gtk::Box::new(
+                gtk::Orientation::Vertical,
+                node.layout.spacing,
+            )));
+            frame.upcast()
+        }
+        33 => {
+            let image = if node.appearance.image.is_empty() {
+                gtk::Image::from_icon_name("image-x-generic-symbolic")
+            } else {
+                texture(&node.appearance.image)
+                    .map(|texture| gtk::Image::from_paintable(Some(&texture)))
+                    .unwrap_or_else(|_| gtk::Image::from_icon_name("image-missing-symbolic"))
+            };
+            image.set_pixel_size(node.appearance.image_size);
+            image.set_tooltip_text(Some(&node.text));
+            image.upcast()
+        }
+        35 => {
+            let (minimum, maximum) = crate::model::numeric_range(node);
+            let input = gtk::SpinButton::with_range(minimum, maximum, node.config.step);
+            input.set_digits(2);
+            input.set_value(node.config.number.clamp(minimum, maximum));
+            input.set_tooltip_text(Some(&node.text));
+            input.upcast()
+        }
+        37 => gtk::Separator::new(gtk::Orientation::Horizontal).upcast(),
+        38 => {
+            let label = gtk::Label::new(Some(&node.text));
+            label.add_css_class("title-1");
+            label.upcast()
+        }
+        39 => {
+            let expander = gtk::Expander::new(Some(&node.text));
+            expander.set_expanded(true);
+            expander.set_child(Some(&gtk::Box::new(
+                gtk::Orientation::Vertical,
+                node.layout.spacing,
+            )));
+            expander.upcast()
+        }
+        40 => {
+            let spinner = gtk::Spinner::new();
+            spinner.set_spinning(true);
+            spinner.set_tooltip_text(Some(&node.text));
+            spinner.upcast()
+        }
+        41 => gtk::LinkButton::with_label(&node.config.url, &node.text).upcast(),
+        42 => return text_area(node).0.upcast(),
         _ => gtk::Label::new(Some(&node.text)).upcast(),
     };
     apply(&widget, node);
     widget
+}
+
+/// Populate an already-created container. This is shared by the visual designer
+/// and the application runtime; creating a widget never opens application data.
+pub fn append_child(
+    container: &gtk::Widget,
+    node: &Node,
+    child: &gtk::Widget,
+    ordinal: usize,
+) -> bool {
+    match node.kind {
+        29 | 30 => {
+            if let Some(content) = container.downcast_ref::<gtk::Box>() {
+                content.append(child);
+                return true;
+            }
+        }
+        31 => {
+            if let Some(grid) = container.downcast_ref::<gtk::Grid>() {
+                let columns = node.layout.columns.max(1) as usize;
+                grid.attach(
+                    child,
+                    (ordinal % columns) as i32,
+                    (ordinal / columns) as i32,
+                    1,
+                    1,
+                );
+                return true;
+            }
+        }
+        32 | 39 => {
+            let content = if let Some(frame) = container.downcast_ref::<gtk::Frame>() {
+                frame.child()
+            } else if let Some(expander) = container.downcast_ref::<gtk::Expander>() {
+                expander.child()
+            } else {
+                None
+            };
+            if let Some(content) = content.and_then(|widget| widget.downcast::<gtk::Box>().ok()) {
+                content.append(child);
+                return true;
+            }
+        }
+        _ => {}
+    }
+    false
+}
+
+pub fn text_area(node: &Node) -> (gtk::Box, gtk::TextBuffer, gtk::TextView) {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let caption = gtk::Label::new(Some(&node.text));
+    caption.set_xalign(0.);
+    content.append(&caption);
+    let view = gtk::TextView::new();
+    view.set_wrap_mode(gtk::WrapMode::WordChar);
+    view.set_top_margin(8);
+    view.set_bottom_margin(8);
+    view.set_left_margin(8);
+    view.set_right_margin(8);
+    view.set_tooltip_text(Some(crate::i18n::tr("Press Ctrl+Enter to submit.")));
+    let buffer = view.buffer();
+    let scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(100)
+        .hexpand(true)
+        .build();
+    scroll.set_child(Some(&view));
+    content.append(&scroll);
+    apply(content.upcast_ref(), node);
+    (content, buffer, view)
 }
 
 pub fn multiline(node: &Node) -> (gtk::Box, gtk::TextBuffer, gtk::Button) {
@@ -169,7 +309,7 @@ pub fn apply(widget: &gtk::Widget, node: &Node) {
     }
     let default_width = match node.kind {
         28 => 360,
-        18..=21 | 23 => 240,
+        18..=21 | 23 | 29..=32 | 39 | 42 => 240,
         _ => 0,
     };
     widget.set_size_request(
@@ -180,6 +320,8 @@ pub fn apply(widget: &gtk::Widget, node: &Node) {
         },
         node.layout.height,
     );
+    widget.set_hexpand(node.layout.expand);
+    widget.set_vexpand(node.layout.expand);
     let mut pending = vec![widget.clone()];
     while let Some(current) = pending.pop() {
         if let Some(label) = current.downcast_ref::<gtk::Label>() {
@@ -204,10 +346,17 @@ pub fn apply(widget: &gtk::Widget, node: &Node) {
     widget.add_css_class(&name);
     let mut css = format!(
         ".{name} {{ font-size: {}px; font-weight: {}; border-radius: {}px; ",
-        style.font_size,
+        if node.kind == 38 && style.font_size == 14 {
+            28
+        } else {
+            style.font_size
+        },
         if style.bold { 700 } else { 400 },
         if style.style == 2 { 100 } else { style.radius }
     );
+    if crate::model::block_container(node.kind) {
+        css.push_str(&format!("padding:{}px;", node.layout.padding));
+    }
     if !style.background.is_empty() {
         css.push_str(&format!(
             "background-image:none; background-color:{};",

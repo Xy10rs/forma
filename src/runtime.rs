@@ -2,6 +2,7 @@ use crate::app_data::{
     AppData, Variable, decode_records, display_value, encode_records, new_record, parse_value,
 };
 use crate::i18n::{in_language, tr};
+use crate::model::EventKind;
 use crate::model::*;
 use crate::record_list::{RecordAction, RecordList};
 use gtk::{gio, glib, prelude::*};
@@ -51,9 +52,16 @@ impl Chain {
 struct Signal {
     page: usize,
     node: usize,
-    outlet: Outlet,
+    work: Work,
     value: String,
     chain: Rc<Chain>,
+    cost: usize,
+}
+enum Work {
+    Graph(Outlet),
+    Event(EventKind, bool),
+    Action(ActionRule, Rc<Cell<bool>>),
+    Binding(PropertyKind),
 }
 struct CodeJob {
     token: u64,
@@ -66,9 +74,11 @@ type CodeResult = (u64, usize, Result<String, String>);
 type SessionList = (gtk::ListBox, Rc<RefCell<VecDeque<usize>>>);
 struct PageRuntime {
     graph: Rc<Page>,
+    texts: RefCell<Vec<String>>,
     widgets: Vec<Option<gtk::Widget>>,
     lists: Vec<Option<SessionList>>,
     records: BTreeMap<usize, Rc<RecordList>>,
+    text_buffers: BTreeMap<usize, gtk::TextBuffer>,
     status: gtk::Label,
     graph_state: RefCell<GraphState>,
     jobs: Option<mpsc::SyncSender<CodeJob>>,
@@ -87,6 +97,7 @@ impl PageRuntime {
 
 struct Runtime {
     window: glib::WeakRef<gtk::Window>,
+    tabs: glib::WeakRef<gtk::Stack>,
     pages: RefCell<Vec<Rc<PageRuntime>>>,
     data: RefCell<AppData>,
     variables: Vec<Variable>,
@@ -98,6 +109,9 @@ struct Runtime {
     draining: Cell<bool>,
     drain_source: RefCell<Option<glib::SourceId>>,
     cancelled: Arc<AtomicBool>,
+    updating_widgets: Cell<bool>,
+    navigating: Cell<bool>,
+    language: &'static str,
 }
 impl Runtime {
     fn page(&self, index: usize) -> Option<Rc<PageRuntime>> {
@@ -105,10 +119,24 @@ impl Runtime {
     }
 
     fn source(self: &Rc<Self>, page: usize, node: usize, value: String) {
+        self.enqueue(page, node, Outlet::Value, value, Chain::new());
+    }
+
+    fn event(
+        self: &Rc<Self>,
+        page: usize,
+        node: usize,
+        event: EventKind,
+        value: String,
+        graph: bool,
+    ) {
+        if self.updating_widgets.get() {
+            return;
+        }
         if let Some(runtime) = self.page(page) {
             runtime.status.set_visible(false);
         }
-        self.enqueue(page, node, Outlet::Value, value, Chain::new());
+        self.enqueue_work(page, node, Work::Event(event, graph), value, Chain::new());
     }
 
     fn enqueue(
@@ -119,36 +147,53 @@ impl Runtime {
         value: String,
         chain: Rc<Chain>,
     ) {
+        self.enqueue_work(page, node, Work::Graph(outlet), value, chain);
+    }
+
+    fn enqueue_work(
+        self: &Rc<Self>,
+        page: usize,
+        node: usize,
+        work: Work,
+        value: String,
+        chain: Rc<Chain>,
+    ) -> bool {
         if self.cancelled.load(Ordering::Relaxed) {
-            return;
+            return false;
         }
         if value.len() > MAX_SIGNAL_BYTES {
             self.show_error(page, node, tr("A signal exceeds the 1 MiB limit."));
-            return;
+            return false;
         }
-        if !chain.reserve(value.len()) {
+        let cost = value.len().saturating_add(match &work {
+            Work::Action(action, _) => action.value.len().saturating_add(action.target.len()),
+            _ => 0,
+        });
+        if !chain.reserve(cost) {
             self.show_error(page, node, tr("This event chain exceeds its update limit. Check variable feedback connections."));
-            return;
+            return false;
         }
         if self.queue.borrow().len() >= 512
-            || value.len() > MAX_EVENT_BYTES.saturating_sub(self.queued_bytes.get())
+            || cost > MAX_EVENT_BYTES.saturating_sub(self.queued_bytes.get())
         {
             self.show_error(
                 page,
                 node,
                 tr("The application event queue is full. Wait for pending events."),
             );
-            return;
+            return false;
         }
-        self.queued_bytes.set(self.queued_bytes.get() + value.len());
+        self.queued_bytes.set(self.queued_bytes.get() + cost);
         self.queue.borrow_mut().push_back(Signal {
             page,
             node,
-            outlet,
+            work,
             value,
             chain,
+            cost,
         });
         self.drain();
+        true
     }
 
     fn drain(self: &Rc<Self>) {
@@ -163,7 +208,7 @@ impl Runtime {
                 break;
             };
             self.queued_bytes
-                .set(self.queued_bytes.get().saturating_sub(signal.value.len()));
+                .set(self.queued_bytes.get().saturating_sub(signal.cost));
             if self.cancelled.load(Ordering::Relaxed) {
                 break;
             }
@@ -177,19 +222,73 @@ impl Runtime {
                 "input",
                 &signal.value,
             );
-            let events = page.graph.dispatch_from(
-                signal.node,
-                signal.outlet,
-                signal.value,
-                &mut page.graph_state.borrow_mut(),
-            );
+            let events = match signal.work {
+                Work::Graph(outlet) => {
+                    if outlet == Outlet::Value
+                        && matches!(page.graph.nodes[signal.node].kind, 3..=6 | 10..=17 | 22 | 24..=28)
+                    {
+                        self.queue_change(
+                            signal.page,
+                            signal.node,
+                            &signal.value,
+                            signal.chain.clone(),
+                        );
+                    }
+                    page.graph.dispatch_from(
+                        signal.node,
+                        outlet,
+                        signal.value,
+                        &mut page.graph_state.borrow_mut(),
+                    )
+                }
+                Work::Event(event, graph) => {
+                    self.handle_event(
+                        signal.page,
+                        signal.node,
+                        event,
+                        signal.value,
+                        graph,
+                        signal.chain.clone(),
+                    );
+                    Vec::new()
+                }
+                Work::Action(action, failed) => {
+                    if !failed.get() {
+                        if let Err(error) = self.action(
+                            signal.page,
+                            signal.node,
+                            &action,
+                            &signal.value,
+                            signal.chain.clone(),
+                        ) {
+                            failed.set(true);
+                            self.error(signal.page, signal.node, error, signal.chain.clone());
+                        }
+                    }
+                    Vec::new()
+                }
+                Work::Binding(property) => {
+                    if let Err(error) = self.set_property(
+                        signal.page,
+                        signal.node,
+                        property,
+                        &signal.value,
+                        false,
+                        signal.chain.clone(),
+                    ) {
+                        self.show_error(signal.page, signal.node, &error);
+                    }
+                    Vec::new()
+                }
+            };
             for event in events {
                 if self.cancelled.load(Ordering::Relaxed) {
                     break;
                 }
                 match event {
                     FlowEvent::Processed(index, value) => {
-                        trace(&self.tracing, signal.page, index, "result", &value)
+                        trace(&self.tracing, signal.page, index, "result", &value);
+                        self.queue_change(signal.page, index, &value, signal.chain.clone());
                     }
                     FlowEvent::Filtered(index) => trace(
                         &self.tracing,
@@ -235,6 +334,484 @@ impl Runtime {
                 }
             });
             *self.drain_source.borrow_mut() = Some(source);
+        }
+    }
+
+    fn find_node(&self, id: &str) -> Result<(usize, usize), String> {
+        self.pages
+            .borrow()
+            .iter()
+            .enumerate()
+            .find_map(|(page, runtime)| {
+                runtime
+                    .graph
+                    .nodes
+                    .iter()
+                    .position(|node| node.id == id)
+                    .map(|index| (page, index))
+            })
+            .ok_or_else(|| tr("The target object no longer exists.").into())
+    }
+
+    fn queue_change(
+        self: &Rc<Self>,
+        page_index: usize,
+        index: usize,
+        value: &str,
+        chain: Rc<Chain>,
+    ) {
+        if self.page(page_index).is_some_and(|page| {
+            page.graph.nodes[index]
+                .actions
+                .iter()
+                .any(|action| action.event == EventKind::Change)
+        }) {
+            self.enqueue_work(
+                page_index,
+                index,
+                Work::Event(EventKind::Change, false),
+                value.into(),
+                chain,
+            );
+        }
+    }
+
+    fn handle_event(
+        self: &Rc<Self>,
+        page_index: usize,
+        index: usize,
+        event: EventKind,
+        value: String,
+        graph: bool,
+        chain: Rc<Chain>,
+    ) {
+        let Some(page) = self.page(page_index) else {
+            return;
+        };
+        let node = &page.graph.nodes[index];
+        trace(&self.tracing, page_index, index, event.label(), &value);
+        if matches!(event, EventKind::Change | EventKind::Submit) {
+            for binding in node.bindings.iter().filter(|binding| binding.two_way) {
+                if let Err(error) = self.write_input(&binding.variable, &value, chain.clone()) {
+                    // The control must continue showing the last accepted value
+                    // when a persistent write or typed conversion fails.
+                    let accepted = self.data.borrow().get(&binding.variable);
+                    if let Ok(accepted) = accepted {
+                        let _ = self.set_property(
+                            page_index,
+                            index,
+                            binding.property,
+                            &display_value(&accepted),
+                            false,
+                            chain.clone(),
+                        );
+                    }
+                    self.error(page_index, index, error, chain);
+                    return;
+                }
+            }
+        }
+        let failed = Rc::new(Cell::new(false));
+        for action in node.actions.iter().filter(|action| action.event == event) {
+            if !self.enqueue_work(
+                page_index,
+                index,
+                Work::Action(action.clone(), failed.clone()),
+                value.clone(),
+                chain.clone(),
+            ) {
+                failed.set(true);
+                break;
+            }
+        }
+        if graph {
+            let value = if node.kind == 7 {
+                parse_boolean(&value)
+                    .map(|active| switch_value(self.language, active).to_string())
+                    .unwrap_or(value)
+            } else {
+                value
+            };
+            self.enqueue(page_index, index, Outlet::Value, value, chain);
+        }
+    }
+
+    fn widget_value(&self, page_index: usize, index: usize) -> Result<String, String> {
+        let page = self
+            .page(page_index)
+            .ok_or_else(|| tr("This application session is closed.").to_string())?;
+        let node = &page.graph.nodes[index];
+        if matches!(node.kind, 24 | 25 | 28) {
+            return self
+                .data
+                .borrow()
+                .get(&node.config.variable)
+                .map(|value| display_value(&value));
+        }
+        if let Some(buffer) = page.text_buffers.get(&index) {
+            return Ok(buffer
+                .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                .into());
+        }
+        let Some(widget) = &page.widgets[index] else {
+            return Ok(node.text.clone());
+        };
+        if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
+            Ok(entry.text().into())
+        } else if let Some(input) = widget.downcast_ref::<gtk::SpinButton>() {
+            Ok(number_text(input.value()))
+        } else if let Some(toggle) = widget.downcast_ref::<gtk::CheckButton>() {
+            Ok(toggle.is_active().to_string())
+        } else if let Some(slider) = widget.downcast_ref::<gtk::Scale>() {
+            Ok(number_text(slider.value()))
+        } else if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
+            Ok(node
+                .config
+                .options
+                .get(dropdown.selected() as usize)
+                .cloned()
+                .unwrap_or_default())
+        } else if let Some(progress) = widget.downcast_ref::<gtk::ProgressBar>() {
+            let (minimum, maximum) = numeric_range(node);
+            Ok(number_text(
+                minimum + (maximum - minimum) * progress.fraction(),
+            ))
+        } else if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
+            Ok(expander.is_expanded().to_string())
+        } else if let Some(spinner) = widget.downcast_ref::<gtk::Spinner>() {
+            Ok(spinner.is_spinning().to_string())
+        } else if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+            Ok(label.text().into())
+        } else if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+            Ok(button
+                .child()
+                .and_then(|child| first_label(&child))
+                .map(|label| label.text().into())
+                .unwrap_or_else(|| page.texts.borrow()[index].clone()))
+        } else {
+            Ok(page.texts.borrow()[index].clone())
+        }
+    }
+
+    fn action(
+        self: &Rc<Self>,
+        page_index: usize,
+        index: usize,
+        action: &ActionRule,
+        event_value: &str,
+        chain: Rc<Chain>,
+    ) -> Result<(), String> {
+        let value = if !action.action.uses_value() {
+            String::new()
+        } else {
+            match action.source {
+                ValueSource::Event => event_value.into(),
+                ValueSource::Literal => action.value.clone(),
+                ValueSource::Widget => {
+                    let (page, index) = self.find_node(&action.value)?;
+                    self.widget_value(page, index)?
+                }
+                ValueSource::Variable => display_value(&self.data.borrow().get(&action.value)?),
+            }
+        };
+        if value.len() > MAX_SIGNAL_BYTES {
+            return Err(tr("A signal exceeds the 1 MiB limit.").into());
+        }
+        if value.len() > chain.bytes.get() {
+            return Err(tr(
+                "This event chain exceeds its update limit. Check variable feedback connections.",
+            )
+            .into());
+        }
+        chain.bytes.set(chain.bytes.get() - value.len());
+        trace(
+            &self.tracing,
+            page_index,
+            index,
+            action.action.label(),
+            &value,
+        );
+        match action.action {
+            ActionKind::WriteVariable => {
+                self.write_input(&action.target, &value, chain)?;
+            }
+            ActionKind::AppendRecord => {
+                self.check_writable()?;
+                let mut records = decode_records(&self.data.borrow().get(&action.target)?)?;
+                records.push(new_record(&value)?);
+                self.write_value(&action.target, encode_records(&records)?, chain)?;
+            }
+            ActionKind::Navigate => {
+                let target = self
+                    .pages
+                    .borrow()
+                    .iter()
+                    .position(|page| page.graph.id == action.target)
+                    .ok_or_else(|| tr("The target screen no longer exists.").to_string())?;
+                if let Some(tabs) = self.tabs.upgrade() {
+                    if tabs.visible_child_name().as_deref() != Some(target.to_string().as_str()) {
+                        self.navigating.set(true);
+                        tabs.set_visible_child_name(&target.to_string());
+                        self.navigating.set(false);
+                        self.open_page(target, chain);
+                    }
+                }
+            }
+            ActionKind::Notify => {
+                if self.live {
+                    let title = self
+                        .page(page_index)
+                        .map(|page| page.graph.nodes[index].text.clone())
+                        .unwrap_or_default();
+                    let notification = gio::Notification::new(&title);
+                    notification.set_body(Some(&value));
+                    if let Some(application) = self
+                        .window
+                        .upgrade()
+                        .and_then(|window| window.application())
+                    {
+                        application.send_notification(None, &notification);
+                    }
+                } else if let Some(page) = self.page(page_index) {
+                    page.status.set_text(&value);
+                    page.status.set_visible(true);
+                }
+            }
+            ActionKind::CopyText => {
+                if let Some(window) = self.window.upgrade() {
+                    window.clipboard().set_text(&value);
+                }
+            }
+            ActionKind::Emit => {
+                let (page, index) = self.find_node(&action.target)?;
+                self.enqueue(page, index, Outlet::Value, value, chain);
+            }
+            action_kind => {
+                let (page, index) = self.find_node(&action.target)?;
+                match action_kind {
+                    ActionKind::SetText => {
+                        self.set_property(page, index, PropertyKind::Text, &value, true, chain)?
+                    }
+                    ActionKind::SetValue => {
+                        self.set_property(page, index, PropertyKind::Value, &value, true, chain)?
+                    }
+                    ActionKind::SetVisible => {
+                        self.set_property(page, index, PropertyKind::Visible, &value, true, chain)?
+                    }
+                    ActionKind::SetEnabled => {
+                        self.set_property(page, index, PropertyKind::Enabled, &value, true, chain)?
+                    }
+                    ActionKind::ToggleVisible => {
+                        let visible = self
+                            .page(page)
+                            .and_then(|page| page.widgets[index].clone())
+                            .is_some_and(|widget| widget.get_visible());
+                        self.set_property(
+                            page,
+                            index,
+                            PropertyKind::Visible,
+                            &(!visible).to_string(),
+                            true,
+                            chain,
+                        )?;
+                    }
+                    ActionKind::Clear => self.clear_widget(page, index, chain)?,
+                    _ => unreachable!(),
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn set_property(
+        self: &Rc<Self>,
+        page_index: usize,
+        index: usize,
+        property: PropertyKind,
+        value: &str,
+        synchronize: bool,
+        chain: Rc<Chain>,
+    ) -> Result<(), String> {
+        let page = self
+            .page(page_index)
+            .ok_or_else(|| tr("This application session is closed.").to_string())?;
+        let node = &page.graph.nodes[index];
+        if !property_supported(node.kind, property) {
+            return Err(tr("This object does not support the selected property.").into());
+        }
+        let widget = page.widgets[index]
+            .as_ref()
+            .ok_or_else(|| tr("The target object is not available.").to_string())?;
+        // Parse and validate before writing a bound variable or changing a GTK
+        // property. A failed effect leaves both the accepted data and view intact.
+        let boolean = if matches!(property, PropertyKind::Visible | PropertyKind::Enabled)
+            || property == PropertyKind::Value && matches!(node.kind, 7 | 34 | 39 | 40)
+        {
+            Some(parse_boolean(value)?)
+        } else {
+            None
+        };
+        let number = if property == PropertyKind::Value && matches!(node.kind, 18 | 20 | 35) {
+            Some(
+                value
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite())
+                    .ok_or_else(|| tr("This property expects a finite number.").to_string())?,
+            )
+        } else {
+            None
+        };
+        let option = if property == PropertyKind::Value && node.kind == 19 {
+            Some(
+                node.config
+                    .options
+                    .iter()
+                    .position(|option| option == value)
+                    .ok_or_else(|| {
+                        tr("The value is not one of this dropdown's options.").to_string()
+                    })?,
+            )
+        } else {
+            None
+        };
+        if property == PropertyKind::Value && matches!(node.kind, 18 | 35) {
+            let (minimum, maximum) = numeric_range(node);
+            if !(minimum..=maximum).contains(&number.unwrap()) {
+                return Err(tr("The value is outside this control's minimum and maximum.").into());
+            }
+        }
+        if synchronize && property == PropertyKind::Value {
+            for binding in node
+                .bindings
+                .iter()
+                .filter(|binding| binding.two_way && binding.property == property)
+            {
+                self.write_input(&binding.variable, value, chain.clone())?;
+            }
+        }
+        let was_updating = self.updating_widgets.replace(true);
+        match property {
+            PropertyKind::Visible => widget.set_visible(boolean.unwrap()),
+            PropertyKind::Enabled => widget.set_sensitive(boolean.unwrap()),
+            PropertyKind::Text => {
+                if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
+                    entry.set_placeholder_text(Some(value));
+                } else if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                    label.set_text(value);
+                } else if let Some(toggle) = widget.downcast_ref::<gtk::CheckButton>() {
+                    toggle.set_label(Some(value));
+                } else if let Some(frame) = widget.downcast_ref::<gtk::Frame>() {
+                    frame.set_label(Some(value));
+                } else if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
+                    expander.set_label(Some(value));
+                } else if let Some(button) = widget.downcast_ref::<gtk::Button>() {
+                    if node.appearance.image.is_empty() {
+                        button.set_label(value);
+                    } else if let Some(label) = first_label(widget) {
+                        label.set_text(value);
+                    } else {
+                        button.set_tooltip_text(Some(value));
+                    }
+                } else if let Some(label) = widget
+                    .first_child()
+                    .and_then(|child| child.downcast::<gtk::Label>().ok())
+                {
+                    label.set_text(value);
+                }
+                page.texts.borrow_mut()[index] = value.into();
+            }
+            PropertyKind::Value => {
+                if let Some(buffer) = page.text_buffers.get(&index) {
+                    if buffer.text(&buffer.start_iter(), &buffer.end_iter(), false) != value {
+                        buffer.set_text(value);
+                    }
+                } else if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
+                    entry.set_text(value);
+                } else if let Some(input) = widget.downcast_ref::<gtk::SpinButton>() {
+                    input.set_value(number.unwrap());
+                } else if let Some(toggle) = widget.downcast_ref::<gtk::CheckButton>() {
+                    toggle.set_active(boolean.unwrap());
+                } else if let Some(slider) = widget.downcast_ref::<gtk::Scale>() {
+                    slider.set_value(number.unwrap());
+                } else if let Some(dropdown) = widget.downcast_ref::<gtk::DropDown>() {
+                    dropdown.set_selected(option.unwrap() as u32);
+                } else if let Some(progress) = widget.downcast_ref::<gtk::ProgressBar>() {
+                    let (minimum, maximum) = numeric_range(node);
+                    progress.set_fraction(
+                        ((number.unwrap() - minimum) / (maximum - minimum)).clamp(0., 1.),
+                    );
+                    progress.set_text(Some(&format!(
+                        "{}: {}",
+                        node.text,
+                        number_text(number.unwrap())
+                    )));
+                } else if let Some(expander) = widget.downcast_ref::<gtk::Expander>() {
+                    expander.set_expanded(boolean.unwrap());
+                } else if let Some(spinner) = widget.downcast_ref::<gtk::Spinner>() {
+                    spinner.set_spinning(boolean.unwrap());
+                }
+            }
+        }
+        self.updating_widgets.set(was_updating);
+        Ok(())
+    }
+
+    fn clear_widget(
+        self: &Rc<Self>,
+        page_index: usize,
+        index: usize,
+        chain: Rc<Chain>,
+    ) -> Result<(), String> {
+        let page = self
+            .page(page_index)
+            .ok_or_else(|| tr("This application session is closed.").to_string())?;
+        match page.graph.nodes[index].kind {
+            9 | 21 | 36 | 42 => {
+                self.set_property(page_index, index, PropertyKind::Value, "", true, chain)
+            }
+            28 => self.write_value(
+                &page.graph.nodes[index].config.variable,
+                serde_json::json!([]),
+                chain,
+            ),
+            23 => {
+                if let Some((rows, sizes)) = &page.lists[index] {
+                    while let Some(row) = rows.first_child() {
+                        rows.remove(&row);
+                    }
+                    sizes.borrow_mut().clear();
+                }
+                Ok(())
+            }
+            _ => Err(tr("This object cannot be cleared.").into()),
+        }
+    }
+
+    fn open_page(self: &Rc<Self>, page_index: usize, chain: Rc<Chain>) {
+        let Some(page) = self.page(page_index) else {
+            return;
+        };
+        let was_draining = self.draining.replace(true);
+        for (index, node) in page.graph.nodes.iter().enumerate() {
+            if node
+                .actions
+                .iter()
+                .any(|action| action.event == EventKind::Open)
+            {
+                self.enqueue_work(
+                    page_index,
+                    index,
+                    Work::Event(EventKind::Open, false),
+                    node.text.clone(),
+                    chain.clone(),
+                );
+            }
+        }
+        self.draining.set(was_draining);
+        if !was_draining {
+            self.drain();
         }
     }
 
@@ -333,7 +910,7 @@ impl Runtime {
                 }
             }
             8 if self.live => {
-                let notification = gio::Notification::new(&node.text);
+                let notification = gio::Notification::new(&page.texts.borrow()[index]);
                 notification.set_body(Some(&value));
                 if let Some(window) = self.window.upgrade() {
                     if let Some(application) = window.application() {
@@ -341,7 +918,7 @@ impl Runtime {
                     }
                 }
             }
-            2 | 8 => {
+            2 | 8 | 38 => {
                 if let Some(label) = page.widgets[index]
                     .as_ref()
                     .and_then(|widget| widget.downcast_ref::<gtk::Label>())
@@ -376,6 +953,18 @@ impl Runtime {
                         tr("Progress expects a finite number.").into(),
                         chain,
                     );
+                }
+            }
+            40 => {
+                if let Err(error) = self.set_property(
+                    page_index,
+                    index,
+                    PropertyKind::Value,
+                    &value,
+                    false,
+                    chain.clone(),
+                ) {
+                    self.error(page_index, index, error, chain);
                 }
             }
             23 => {
@@ -534,9 +1123,17 @@ impl Runtime {
         // Refresh accepted data before emitting observers; record callbacks do
         // not run user actions when their view is refreshed.
         let mut notifications = vec![];
+        let mut bindings = vec![];
         let pages = self.pages.borrow().clone();
         for (page_index, page) in pages.iter().enumerate() {
             for (index, node) in page.graph.nodes.iter().enumerate() {
+                for binding in node
+                    .bindings
+                    .iter()
+                    .filter(|binding| binding.variable == name)
+                {
+                    bindings.push((page_index, index, binding.property));
+                }
                 if node.config.variable != name {
                     continue;
                 }
@@ -555,6 +1152,15 @@ impl Runtime {
             }
         }
         let was_draining = self.draining.replace(true);
+        for (page_index, index, property) in bindings {
+            self.enqueue_work(
+                page_index,
+                index,
+                Work::Binding(property),
+                display_value(value),
+                chain.clone(),
+            );
+        }
         for (page_index, index) in notifications {
             self.enqueue(
                 page_index,
@@ -655,6 +1261,25 @@ impl Runtime {
     }
 }
 
+fn parse_boolean(value: &str) -> Result<bool, String> {
+    parse_value(crate::app_data::ValueKind::Boolean, value)
+        .map(|value| value.as_bool().expect("validated boolean"))
+}
+
+fn first_label(root: &gtk::Widget) -> Option<gtk::Label> {
+    if let Some(label) = root.downcast_ref::<gtk::Label>() {
+        return Some(label.clone());
+    }
+    let mut child = root.first_child();
+    while let Some(widget) = child {
+        child = widget.next_sibling();
+        if let Some(label) = first_label(&widget) {
+            return Some(label);
+        }
+    }
+    None
+}
+
 pub fn preview(app: &adw::Application, project: &Project, live: bool) -> gtk::Window {
     preview_with_trace(app, project, live, None)
 }
@@ -742,6 +1367,7 @@ pub fn preview_with_trace(
         outer.append(&hint);
     }
     let tabs = gtk::Stack::new();
+    tabs.set_widget_name("forma-runtime-screens");
     tabs.set_vexpand(true);
     tabs.set_hexpand(true);
     if project.pages.len() > 1 {
@@ -754,6 +1380,7 @@ pub fn preview_with_trace(
     window.set_child(Some(&outer));
     let runtime = Rc::new(Runtime {
         window: window.downgrade(),
+        tabs: tabs.downgrade(),
         pages: RefCell::new(vec![]),
         data: RefCell::new(data),
         variables: project.variables.clone(),
@@ -765,6 +1392,9 @@ pub fn preview_with_trace(
         draining: Cell::new(false),
         drain_source: RefCell::new(None),
         cancelled: Arc::new(AtomicBool::new(false)),
+        updating_widgets: Cell::new(false),
+        navigating: Cell::new(false),
+        language: if project.language == "ru" { "ru" } else { "en" },
     });
     let language = if project.language == "ru" { "ru" } else { "en" };
     let mut initial = vec![];
@@ -796,16 +1426,26 @@ pub fn preview_with_trace(
         tabs.add_titled(&scroll, Some(&page_index.to_string()), &graph.name);
         let mut widgets = vec![None::<gtk::Widget>; graph.nodes.len()];
         let mut multiline = vec![None; graph.nodes.len()];
+        let mut text_buffers = BTreeMap::new();
+        let mut text_areas = BTreeMap::new();
         let mut lists = vec![None::<SessionList>; graph.nodes.len()];
         let mut records = BTreeMap::new();
         for (index, node) in graph.nodes.iter().enumerate() {
-            if !block_visible(node.kind) || live && node.kind == 8 {
+            if !block_visible(node.kind) {
                 continue;
             }
             let widget = match node.kind {
                 21 => {
                     let (content, buffer, send) = crate::appearance::multiline(node);
+                    text_buffers.insert(index, buffer.clone());
                     multiline[index] = Some((buffer, send));
+                    content.upcast()
+                }
+                42 => {
+                    let (content, buffer, view) = crate::appearance::text_area(node);
+                    view.set_widget_name(&format!("forma-text-area-{page_index}-{index}"));
+                    text_buffers.insert(index, buffer);
+                    text_areas.insert(index, view);
                     content.upcast()
                 }
                 23 => {
@@ -872,7 +1512,7 @@ pub fn preview_with_trace(
                 }
                 _ => crate::appearance::widget(node),
             };
-            if graph.layout_mode != 0 {
+            if graph.layout_mode != 0 && node.parent.is_empty() {
                 widget.set_size_request(-1, -1);
                 widget.set_hexpand(true);
                 widget.set_halign(gtk::Align::Fill);
@@ -883,6 +1523,8 @@ pub fn preview_with_trace(
                 }
             }
             widget.set_widget_name(&format!("forma-node-{index}"));
+            widget.set_visible(node.visible);
+            widget.set_sensitive(node.enabled);
             widgets[index] = Some(widget);
         }
         let status = gtk::Label::new(None);
@@ -919,9 +1561,11 @@ pub fn preview_with_trace(
         };
         let page = Rc::new(PageRuntime {
             graph: graph.clone(),
+            texts: RefCell::new(graph.nodes.iter().map(|node| node.text.clone()).collect()),
             widgets: widgets.clone(),
             lists,
             records,
+            text_buffers,
             status,
             graph_state: RefCell::new(GraphState::default()),
             jobs,
@@ -932,21 +1576,22 @@ pub fn preview_with_trace(
         });
         runtime.pages.borrow_mut().push(page);
         for (index, node) in graph.nodes.iter().enumerate() {
-            let weak = Rc::downgrade(&runtime);
-            let emit = move |value: String| {
-                if let Some(runtime) = weak.upgrade() {
-                    runtime.source(page_index, index, value);
-                }
-            };
             let text = node.text.clone();
             match node.kind {
                 0 => initial.push((page_index, index, Ok(text))),
-                1 => {
+                1 | 41 => {
                     if let Some(button) = widgets[index]
                         .as_ref()
                         .and_then(|widget| widget.downcast_ref::<gtk::Button>())
                     {
-                        button.connect_clicked(move |_| emit(text.clone()));
+                        let weak = Rc::downgrade(&runtime);
+                        button.connect_clicked(move |_| {
+                            if let Some(runtime) = weak.upgrade() {
+                                let value =
+                                    runtime.widget_value(page_index, index).unwrap_or_default();
+                                runtime.event(page_index, index, EventKind::Click, value, true);
+                            }
+                        });
                     }
                 }
                 5 | 6 => {
@@ -983,22 +1628,54 @@ pub fn preview_with_trace(
                         glib::ControlFlow::Continue
                     });
                 }
-                7 => {
+                7 | 34 => {
                     if let Some(button) = widgets[index]
                         .as_ref()
                         .and_then(|widget| widget.downcast_ref::<gtk::CheckButton>())
                     {
+                        let weak = Rc::downgrade(&runtime);
                         button.connect_toggled(move |button| {
-                            emit(switch_value(language, button.is_active()).into())
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    button.is_active().to_string(),
+                                    true,
+                                );
+                            }
                         });
                     }
                 }
-                9 => {
+                9 | 36 => {
                     if let Some(entry) = widgets[index]
                         .as_ref()
                         .and_then(|widget| widget.downcast_ref::<gtk::Entry>())
                     {
-                        entry.connect_activate(move |entry| emit(entry.text().to_string()));
+                        let weak = Rc::downgrade(&runtime);
+                        entry.connect_activate(move |entry| {
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Submit,
+                                    entry.text().to_string(),
+                                    true,
+                                );
+                            }
+                        });
+                        let weak = Rc::downgrade(&runtime);
+                        entry.connect_changed(move |entry| {
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    entry.text().to_string(),
+                                    false,
+                                );
+                            }
+                        });
                     }
                 }
                 18 => {
@@ -1007,8 +1684,18 @@ pub fn preview_with_trace(
                         .and_then(|widget| widget.downcast_ref::<gtk::Scale>())
                     {
                         initial.push((page_index, index, Ok(number_text(slider.value()))));
-                        slider
-                            .connect_value_changed(move |slider| emit(number_text(slider.value())));
+                        let weak = Rc::downgrade(&runtime);
+                        slider.connect_value_changed(move |slider| {
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    number_text(slider.value()),
+                                    true,
+                                );
+                            }
+                        });
                     }
                 }
                 19 => {
@@ -1020,9 +1707,18 @@ pub fn preview_with_trace(
                             initial.push((page_index, index, Ok(option.clone())));
                         }
                         let options = node.config.options.clone();
+                        let weak = Rc::downgrade(&runtime);
                         dropdown.connect_selected_notify(move |dropdown| {
                             if let Some(option) = options.get(dropdown.selected() as usize) {
-                                emit(option.clone());
+                                if let Some(runtime) = weak.upgrade() {
+                                    runtime.event(
+                                        page_index,
+                                        index,
+                                        EventKind::Change,
+                                        option.clone(),
+                                        true,
+                                    );
+                                }
                             }
                         });
                     }
@@ -1030,13 +1726,86 @@ pub fn preview_with_trace(
                 21 => {
                     if let Some((buffer, send)) = &multiline[index] {
                         let buffer = buffer.clone();
+                        let weak = Rc::downgrade(&runtime);
                         send.connect_clicked(move |_| {
-                            emit(
-                                buffer
-                                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
-                                    .to_string(),
-                            )
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Submit,
+                                    buffer
+                                        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                                        .into(),
+                                    true,
+                                );
+                            }
                         });
+                    }
+                }
+                35 => {
+                    if let Some(input) = widgets[index]
+                        .as_ref()
+                        .and_then(|widget| widget.downcast_ref::<gtk::SpinButton>())
+                    {
+                        initial.push((page_index, index, Ok(number_text(input.value()))));
+                        let weak = Rc::downgrade(&runtime);
+                        input.connect_value_changed(move |input| {
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    number_text(input.value()),
+                                    true,
+                                );
+                            }
+                        });
+                    }
+                }
+                39 => {
+                    if let Some(expander) = widgets[index]
+                        .as_ref()
+                        .and_then(|widget| widget.downcast_ref::<gtk::Expander>())
+                    {
+                        let weak = Rc::downgrade(&runtime);
+                        expander.connect_expanded_notify(move |expander| {
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    expander.is_expanded().to_string(),
+                                    true,
+                                );
+                            }
+                        });
+                    }
+                }
+                42 => {
+                    if let Some(view) = text_areas.get(&index) {
+                        let key = gtk::EventControllerKey::new();
+                        let weak = Rc::downgrade(&runtime);
+                        key.connect_key_pressed(move |_, key, _, modifiers| {
+                            if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK)
+                                && matches!(key, gtk::gdk::Key::Return | gtk::gdk::Key::KP_Enter)
+                            {
+                                if let Some(runtime) = weak.upgrade() {
+                                    let value =
+                                        runtime.widget_value(page_index, index).unwrap_or_default();
+                                    runtime.event(
+                                        page_index,
+                                        index,
+                                        EventKind::Submit,
+                                        value,
+                                        true,
+                                    );
+                                }
+                                glib::Propagation::Stop
+                            } else {
+                                glib::Propagation::Proceed
+                            }
+                        });
+                        view.add_controller(key);
                     }
                 }
                 24 | 28 => initial.push((
@@ -1050,26 +1819,79 @@ pub fn preview_with_trace(
                 )),
                 _ => {}
             }
+            if matches!(node.kind, 21 | 42) {
+                if let Some(buffer) = runtime
+                    .page(page_index)
+                    .and_then(|page| page.text_buffers.get(&index).cloned())
+                {
+                    let weak = Rc::downgrade(&runtime);
+                    let queued = Rc::new(Cell::new(false));
+                    buffer.connect_changed(move |buffer| {
+                        let Some(runtime) = weak.upgrade() else {
+                            return;
+                        };
+                        if runtime.updating_widgets.get()
+                            || runtime.cancelled.load(Ordering::Relaxed)
+                            || queued.replace(true)
+                        {
+                            return;
+                        }
+                        // GtkTextBuffer can emit changed while its caller still
+                        // holds insertion iterators. Delay effects that could
+                        // replace the buffer, and coalesce one logical edit.
+                        let queued = queued.clone();
+                        let weak = Rc::downgrade(&runtime);
+                        let buffer = buffer.clone();
+                        glib::idle_add_local_once(move || {
+                            queued.set(false);
+                            if let Some(runtime) = weak.upgrade() {
+                                runtime.event(
+                                    page_index,
+                                    index,
+                                    EventKind::Change,
+                                    buffer
+                                        .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                                        .into(),
+                                    false,
+                                );
+                            }
+                        });
+                    });
+                }
+            }
         }
         let mut order: Vec<_> = widgets
             .iter()
             .enumerate()
-            .filter(|(_, widget)| widget.is_some())
+            .filter(|(index, widget)| widget.is_some() && !(live && graph.nodes[*index].kind == 8))
             .map(|(index, _)| index)
             .collect();
-        if graph.layout_mode != 0 {
-            order.sort_by_key(|&index| {
-                let layout = &graph.nodes[index].layout;
-                if graph.layout_mode == 2 {
-                    (layout.left, layout.top, index)
-                } else {
-                    (layout.top, layout.left, index)
-                }
-            });
-        }
+        let identities: BTreeMap<_, _> = graph
+            .nodes
+            .iter()
+            .enumerate()
+            .map(|(index, node)| (node.id.as_str(), index))
+            .collect();
+        order.sort_by_key(|&index| (graph.nodes[index].layout.order, index));
         let visible = order.len();
+        let mut ordinals = BTreeMap::<String, usize>::new();
         for index in order {
             if let Some(widget) = &widgets[index] {
+                let node = &graph.nodes[index];
+                if let Some(parent) = identities.get(node.parent.as_str()) {
+                    if let Some(container) = &widgets[*parent] {
+                        let ordinal = ordinals.entry(node.parent.clone()).or_default();
+                        if crate::appearance::append_child(
+                            container,
+                            &graph.nodes[*parent],
+                            widget,
+                            *ordinal,
+                        ) {
+                            *ordinal += 1;
+                            continue;
+                        }
+                    }
+                }
                 if graph.layout_mode == 0 {
                     area.put(
                         widget,
@@ -1097,17 +1919,58 @@ pub fn preview_with_trace(
             }
         }
     }
+    // Bind accepted values only after all targets exist. GTK callback suppression
+    // makes initial hydration and later observer updates silent user events.
+    for (page_index, page) in project.pages.iter().enumerate() {
+        for (index, node) in page.nodes.iter().enumerate() {
+            for binding in &node.bindings {
+                let value = runtime.data.borrow().get(&binding.variable);
+                match value {
+                    Ok(value) => {
+                        runtime.enqueue_work(
+                            page_index,
+                            index,
+                            Work::Binding(binding.property),
+                            display_value(&value),
+                            Chain::new(),
+                        );
+                    }
+                    Err(error) => runtime.show_error(page_index, index, &error),
+                }
+            }
+        }
+    }
+    let weak = Rc::downgrade(&runtime);
+    tabs.connect_visible_child_notify(move |tabs| {
+        if let Some(runtime) = weak.upgrade() {
+            if !runtime.navigating.get() {
+                if let Some(page) = tabs
+                    .visible_child_name()
+                    .and_then(|name| name.parse::<usize>().ok())
+                {
+                    runtime.open_page(page, Chain::new());
+                }
+            }
+        }
+    });
+    runtime.open_page(0, Chain::new());
     // Every page and observer is registered before startup sources run.
     for (page, index, value) in initial {
         // Earlier startup actions may have changed a shared variable. Read its
         // current value here instead of replaying a stale construction snapshot.
         let value = match runtime.page(page) {
-            Some(runtime_page) if matches!(runtime_page.graph.nodes[index].kind, 24 | 28) => {
-                runtime
-                    .data
-                    .borrow()
-                    .get(&runtime_page.graph.nodes[index].config.variable)
-                    .map(|value| display_value(&value))
+            Some(runtime_page)
+                if matches!(runtime_page.graph.nodes[index].kind, 18 | 19 | 24 | 28 | 35) =>
+            {
+                if matches!(runtime_page.graph.nodes[index].kind, 18 | 19 | 35) {
+                    runtime.widget_value(page, index)
+                } else {
+                    runtime
+                        .data
+                        .borrow()
+                        .get(&runtime_page.graph.nodes[index].config.variable)
+                        .map(|value| display_value(&value))
+                }
             }
             _ => value,
         };

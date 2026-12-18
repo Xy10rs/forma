@@ -1,8 +1,320 @@
 use crate::i18n::{in_language, tr};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub const PROJECT_VERSION: u8 = 7;
+pub const MAX_TREE_DEPTH: usize = 32;
+
+fn enabled_by_default() -> bool {
+    true
+}
+
+/// Object identities survive edits, saves and graph rearrangement.
+pub fn new_object_id() -> String {
+    crate::app_data::new_data_id().replacen("app-", "object-", 1)
+}
 
 fn legacy_language() -> String {
     "ru".into()
+}
+
+#[cfg(test)]
+mod studio_tests {
+    use super::*;
+    use crate::app_data::{ValueKind, Variable};
+
+    fn design() -> Project {
+        let mut project = Project::new_in(1, false, "en");
+        for (name, kind, initial) in [
+            ("title", ValueKind::Text, serde_json::json!("Hello")),
+            ("show", ValueKind::Boolean, serde_json::json!(true)),
+            ("amount", ValueKind::Number, serde_json::json!(4)),
+            ("tasks", ValueKind::List, serde_json::json!([])),
+        ] {
+            project.variables.push(Variable {
+                name: name.into(),
+                kind,
+                initial,
+                persistent: true,
+            });
+        }
+        let page = &mut project.pages[0];
+        page.layout_mode = 1;
+        for kind in [29, 9, 1, 2, 34] {
+            page.add(kind, 0., 0., DEFAULT[kind]);
+        }
+        let root = page.nodes[0].id.clone();
+        for index in 1..5 {
+            page.set_parent(index, &root).unwrap();
+        }
+        page.nodes[1].bindings.push(PropertyBinding {
+            property: PropertyKind::Value,
+            variable: "title".into(),
+            two_way: true,
+        });
+        page.nodes[4].bindings.push(PropertyBinding {
+            property: PropertyKind::Value,
+            variable: "show".into(),
+            two_way: true,
+        });
+        let output = page.nodes[3].id.clone();
+        let input = page.nodes[1].id.clone();
+        page.nodes[2].actions.push(ActionRule {
+            event: EventKind::Click,
+            action: ActionKind::SetText,
+            target: output,
+            source: ValueSource::Widget,
+            value: input,
+        });
+        project
+    }
+
+    fn round_trip(project: &Project) -> Result<Project, String> {
+        Project::parse(&serde_json::to_string(project).unwrap())
+    }
+
+    #[test]
+    fn legacy_formats_get_stable_ids_and_preserve_signal_language_and_flow_order() {
+        for version in 1..=6 {
+            let mut original = Project::new_in(1, true, "ru");
+            original.pages[0].layout_mode = 1;
+            original.pages[0].nodes[0].layout.top = 400;
+            original.pages[0].nodes[1].layout.top = 100;
+            original.pages[0].nodes[2].layout.top = 200;
+            let mut value = serde_json::to_value(&original).unwrap();
+            value["version"] = version.into();
+            value.as_object_mut().unwrap().remove("components");
+            for page in value["pages"].as_array_mut().unwrap() {
+                page.as_object_mut().unwrap().remove("id");
+                for node in page["nodes"].as_array_mut().unwrap() {
+                    for key in [
+                        "id", "name", "parent", "visible", "enabled", "actions", "bindings",
+                    ] {
+                        node.as_object_mut().unwrap().remove(key);
+                    }
+                    for key in ["spacing", "padding", "columns", "expand", "order"] {
+                        node["layout"].as_object_mut().unwrap().remove(key);
+                    }
+                }
+            }
+            let imported = Project::parse(&value.to_string()).unwrap();
+            assert_eq!(imported.version, PROJECT_VERSION);
+            assert_eq!(imported.language, "ru");
+            assert_eq!(imported.data_id, original.data_id);
+            assert_eq!(imported.pages[0].links, original.pages[0].links);
+            assert!(
+                imported.pages[0]
+                    .nodes
+                    .iter()
+                    .all(|node| node.visible && node.enabled)
+            );
+            assert_eq!(round_trip(&imported).unwrap(), imported);
+            assert_eq!(
+                imported.pages[0].children(""),
+                if version == 1 { [0, 1, 2] } else { [1, 2, 0] }
+            );
+        }
+    }
+
+    #[test]
+    fn format_seven_rejects_missing_duplicate_and_foreign_object_identities() {
+        let original = design();
+        assert_eq!(round_trip(&original).unwrap(), original);
+        let mut bad = original.clone();
+        bad.pages[0].id.clear();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[0].id.clear();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[1].id = bad.pages[0].nodes[2].id.clone();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages.push(bad.pages[0].clone());
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[1].parent = "missing-parent".into();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[1].parent = bad.pages[0].nodes[2].id.clone();
+        assert!(round_trip(&bad).is_err());
+    }
+
+    #[test]
+    fn reparent_reorder_and_depth_validation_are_atomic_and_keep_graph_indices() {
+        let mut project = design();
+        let page = &mut project.pages[0];
+        page.connect(2, 3).unwrap();
+        let links = page.links.clone();
+        let identities: Vec<_> = page.nodes.iter().map(|node| node.id.clone()).collect();
+        page.move_before(4, Some(1)).unwrap();
+        assert_eq!(page.children(&page.nodes[0].id), [4, 1, 2, 3]);
+        assert_eq!(page.links, links);
+        assert_eq!(
+            page.nodes
+                .iter()
+                .map(|node| node.id.clone())
+                .collect::<Vec<_>>(),
+            identities
+        );
+        let row = page.add(30, 0., 0., "Row");
+        page.set_parent(row, &page.nodes[0].id.clone()).unwrap();
+        let before = page.clone();
+        assert!(page.set_parent(0, &page.nodes[row].id.clone()).is_err());
+        assert_eq!(*page, before);
+        assert!(page.move_before(1, Some(0)).is_err());
+        assert_eq!(*page, before);
+        let mut deep = Page::default();
+        let mut parent = String::new();
+        for _ in 0..=MAX_TREE_DEPTH {
+            let index = deep.add(29, 0., 0., "Container");
+            deep.set_parent(index, &parent).unwrap();
+            parent = deep.nodes[index].id.clone();
+        }
+        let extra = deep.add(2, 0., 0., "Too deep");
+        let before = deep.clone();
+        assert!(deep.set_parent(extra, &parent).is_err());
+        assert_eq!(deep, before);
+    }
+
+    #[test]
+    fn deleting_subtrees_and_screens_prunes_cross_screen_behavior() {
+        let mut project = design();
+        let target = project.pages[0].nodes[3].id.clone();
+        let source = project.pages[0].nodes[1].id.clone();
+        let page_id = project.pages[0].id.clone();
+        let mut other = Page::default();
+        let button = other.add(1, 0., 0., "Update");
+        other.nodes[button].actions = vec![
+            ActionRule {
+                event: EventKind::Click,
+                action: ActionKind::SetText,
+                target,
+                source: ValueSource::Widget,
+                value: source,
+            },
+            ActionRule {
+                event: EventKind::Click,
+                action: ActionKind::Navigate,
+                target: page_id,
+                ..Default::default()
+            },
+        ];
+        project.pages.push(other);
+        assert!(round_trip(&project).is_ok());
+        project.remove_node(0, 0);
+        assert!(project.pages[0].nodes.is_empty());
+        assert_eq!(project.pages[1].nodes[0].actions.len(), 1);
+        project.remove_page(0).unwrap();
+        assert!(project.pages[0].nodes[0].actions.is_empty());
+        assert!(round_trip(&project).is_ok());
+        let before = project.clone();
+        assert!(project.remove_page(0).is_err());
+        assert_eq!(project, before);
+    }
+
+    #[test]
+    fn action_and_binding_validation_checks_semantics_and_reference_types() {
+        let original = design();
+        let mut bad = original.clone();
+        bad.pages[0].nodes[2].actions[0].event = EventKind::Submit;
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[2].actions[0].target = bad.pages[0].nodes[0].id.clone();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[2].actions[0].source = ValueSource::Variable;
+        bad.pages[0].nodes[2].actions[0].value = "undefined".into();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[2].actions[0] = ActionRule {
+            event: EventKind::Click,
+            action: ActionKind::SetVisible,
+            target: bad.pages[0].nodes[3].id.clone(),
+            source: ValueSource::Literal,
+            value: "perhaps".into(),
+        };
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[4].bindings[0].variable = "title".into();
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[3].bindings.push(PropertyBinding {
+            property: PropertyKind::Text,
+            variable: "title".into(),
+            two_way: true,
+        });
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        let duplicate = bad.pages[0].nodes[1].bindings[0].clone();
+        bad.pages[0].nodes[1].bindings.push(duplicate);
+        assert!(round_trip(&bad).is_err());
+        bad = original.clone();
+        bad.pages[0].nodes[2].actions[0] = ActionRule {
+            event: EventKind::Click,
+            action: ActionKind::AppendRecord,
+            target: "tasks".into(),
+            source: ValueSource::Widget,
+            value: bad.pages[0].nodes[1].id.clone(),
+        };
+        assert!(round_trip(&bad).is_ok());
+        bad.pages[0].nodes[2].actions[0].target = "title".into();
+        assert!(round_trip(&bad).is_err());
+    }
+
+    #[test]
+    fn duplicate_screen_remaps_internal_actions_and_navigation_but_keeps_variables() {
+        let mut project = design();
+        let source = project.pages[0].clone();
+        project.pages[0].nodes[2].actions.push(ActionRule {
+            event: EventKind::Click,
+            action: ActionKind::Navigate,
+            target: source.id.clone(),
+            ..Default::default()
+        });
+        let index = project.duplicate_page(0).unwrap();
+        let copy = &project.pages[index];
+        assert_ne!(copy.id, source.id);
+        assert_ne!(copy.nodes[0].id, source.nodes[0].id);
+        assert_eq!(copy.nodes[1].parent, copy.nodes[0].id);
+        assert_eq!(copy.nodes[2].actions[0].target, copy.nodes[3].id);
+        assert_eq!(copy.nodes[2].actions[0].value, copy.nodes[1].id);
+        assert_eq!(copy.nodes[2].actions[1].target, copy.id);
+        assert_eq!(copy.nodes[1].bindings, source.nodes[1].bindings);
+        assert_eq!(round_trip(&project).unwrap(), project);
+    }
+
+    #[test]
+    fn new_widgets_and_containers_have_bounded_valid_properties_and_ports() {
+        let mut project = Project::new_in(1, false, "en");
+        for kind in 29..BLOCKS.len() {
+            project.pages[0].add(kind, 0., 0., DEFAULT[kind]);
+            assert!(block_visible(kind));
+            assert!(!block_help(kind).is_empty());
+            assert!(!block_icon(kind).is_empty());
+        }
+        assert!(round_trip(&project).is_ok());
+        for kind in [29, 30, 31, 32, 39] {
+            assert!(block_container(kind));
+        }
+        let mut bad = project.clone();
+        bad.pages[0].nodes[0].layout.columns = 0;
+        assert!(round_trip(&bad).is_err());
+        bad = project.clone();
+        bad.pages[0].nodes[6].config.step = 0.;
+        assert!(round_trip(&bad).is_err());
+        bad = project.clone();
+        bad.pages[0].nodes[12].config.url = "file:///etc/passwd".into();
+        assert!(round_trip(&bad).is_err());
+        assert!(valid_link_url("https://example.org/help?from=studio"));
+        assert!(!valid_link_url("https:///missing-host"));
+        assert!(!valid_link_url("https://example.org/\n"));
+        let mut page = Page::default();
+        page.add(34, 0., 0., "Check");
+        page.add(40, 0., 0., "Busy");
+        page.connect(0, 1).unwrap();
+        assert_eq!(page.propagate(0, "true".into()), [(1, "true".into())]);
+    }
 }
 
 pub fn switch_value(language: &str, enabled: bool) -> &str {
@@ -20,6 +332,164 @@ pub struct Project {
     pub variables: Vec<crate::app_data::Variable>,
     #[serde(default)]
     pub data_id: String,
+    #[serde(default)]
+    pub components: Vec<Component>,
+}
+
+/// Reusable, independent design snapshots. Inserting one creates fresh object IDs.
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+pub struct Component {
+    pub id: String,
+    pub name: String,
+    pub page: Page,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum EventKind {
+    #[default]
+    Click,
+    Change,
+    Submit,
+    Open,
+}
+impl EventKind {
+    pub const ALL: [Self; 4] = [Self::Click, Self::Change, Self::Submit, Self::Open];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Click => "Click",
+            Self::Change => "Value changes",
+            Self::Submit => "Submit",
+            Self::Open => "Screen opens",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueSource {
+    #[default]
+    Event,
+    Literal,
+    Widget,
+    Variable,
+}
+impl ValueSource {
+    pub const ALL: [Self; 4] = [Self::Event, Self::Literal, Self::Widget, Self::Variable];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Event => "Event value",
+            Self::Literal => "Fixed value",
+            Self::Widget => "Object value",
+            Self::Variable => "Application variable",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionKind {
+    #[default]
+    SetText,
+    SetValue,
+    SetVisible,
+    SetEnabled,
+    ToggleVisible,
+    WriteVariable,
+    AppendRecord,
+    Clear,
+    Navigate,
+    Notify,
+    CopyText,
+    Emit,
+}
+impl ActionKind {
+    pub const ALL: [Self; 12] = [
+        Self::SetText,
+        Self::SetValue,
+        Self::SetVisible,
+        Self::SetEnabled,
+        Self::ToggleVisible,
+        Self::WriteVariable,
+        Self::AppendRecord,
+        Self::Clear,
+        Self::Navigate,
+        Self::Notify,
+        Self::CopyText,
+        Self::Emit,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SetText => "Set text",
+            Self::SetValue => "Set value",
+            Self::SetVisible => "Set visibility",
+            Self::SetEnabled => "Set enabled",
+            Self::ToggleVisible => "Toggle visibility",
+            Self::WriteVariable => "Write variable",
+            Self::AppendRecord => "Add record",
+            Self::Clear => "Clear object",
+            Self::Navigate => "Open screen",
+            Self::Notify => "Show notification",
+            Self::CopyText => "Copy text",
+            Self::Emit => "Send signal",
+        }
+    }
+    pub fn targets_widget(self) -> bool {
+        matches!(
+            self,
+            Self::SetText
+                | Self::SetValue
+                | Self::SetVisible
+                | Self::SetEnabled
+                | Self::ToggleVisible
+                | Self::Clear
+                | Self::Emit
+        )
+    }
+    pub fn uses_value(self) -> bool {
+        !matches!(self, Self::ToggleVisible | Self::Clear | Self::Navigate)
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct ActionRule {
+    pub event: EventKind,
+    pub action: ActionKind,
+    /// Object ID, variable name, or screen ID, according to the action.
+    pub target: String,
+    pub source: ValueSource,
+    /// Literal text, object ID, or variable name, according to the source.
+    pub value: String,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PropertyKind {
+    #[default]
+    Text,
+    Value,
+    Visible,
+    Enabled,
+}
+impl PropertyKind {
+    pub const ALL: [Self; 4] = [Self::Text, Self::Value, Self::Visible, Self::Enabled];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Text => "Text",
+            Self::Value => "Value",
+            Self::Visible => "Visible",
+            Self::Enabled => "Enabled",
+        }
+    }
+}
+
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(default)]
+pub struct PropertyBinding {
+    pub property: PropertyKind,
+    pub variable: String,
+    pub two_way: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -113,8 +583,10 @@ impl<'de> Deserialize<'de> for Connection {
         })
     }
 }
-#[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Default)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Page {
+    #[serde(default)]
+    pub id: String,
     pub name: String,
     pub nodes: Vec<Node>,
     pub links: Vec<Connection>,
@@ -122,8 +594,34 @@ pub struct Page {
     #[serde(default)]
     pub layout_mode: usize,
 }
+impl Default for Page {
+    fn default() -> Self {
+        Self {
+            id: new_object_id(),
+            name: String::new(),
+            nodes: Vec::new(),
+            links: Vec::new(),
+            layout_mode: 0,
+        }
+    }
+}
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Node {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Empty for a root object, otherwise a container ID on this page.
+    #[serde(default)]
+    pub parent: String,
+    #[serde(default = "enabled_by_default")]
+    pub visible: bool,
+    #[serde(default = "enabled_by_default")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub actions: Vec<ActionRule>,
+    #[serde(default)]
+    pub bindings: Vec<PropertyBinding>,
     pub kind: usize,
     pub text: String,
     pub x: f64,
@@ -150,6 +648,7 @@ pub struct BlockConfig {
     pub delay_ms: u32,
     pub options: Vec<String>,
     pub max_items: usize,
+    pub url: String,
 }
 impl Default for BlockConfig {
     fn default() -> Self {
@@ -163,6 +662,7 @@ impl Default for BlockConfig {
             delay_ms: 500,
             options: vec!["Option 1".into(), "Option 2".into(), "Option 3".into()],
             max_items: 100,
+            url: "https://example.com".into(),
         }
     }
 }
@@ -184,6 +684,16 @@ impl BlockConfig {
 
 /// Shared by file validation and the editor's live problem inspector.
 pub fn configuration_error(node: &Node) -> Option<&'static str> {
+    if node.actions.len() > 64 || node.bindings.len() > 4 {
+        return Some("An object supports at most 64 actions and 4 property bindings.");
+    }
+    if !(0..=512).contains(&node.layout.spacing)
+        || !(0..=512).contains(&node.layout.padding)
+        || !(1..=64).contains(&node.layout.columns)
+        || !(0..=2000).contains(&node.layout.order)
+    {
+        return Some("Object layout settings exceed the supported range.");
+    }
     let config = &node.config;
     if config.variable.len() > 64 {
         return Some("The variable name is too long.");
@@ -209,14 +719,14 @@ pub fn configuration_error(node: &Node) -> Option<&'static str> {
     {
         return Some("Dropdown options exceed the supported size.");
     }
-    if matches!(node.kind, 18 | 20)
+    if matches!(node.kind, 18 | 20 | 35)
         && (config.minimum >= config.maximum
             || config.minimum.abs() > 1e12
             || config.maximum.abs() > 1e12)
     {
         return Some("Minimum must be below Maximum, with both between -1e12 and 1e12.");
     }
-    if matches!(node.kind, 16 | 18) && config.step <= 0. {
+    if matches!(node.kind, 16 | 18 | 35) && config.step <= 0. {
         return Some("Step must be greater than zero.");
     }
     if node.kind == 19 && config.options.is_empty() {
@@ -267,7 +777,26 @@ pub fn configuration_error(node: &Node) -> Option<&'static str> {
     {
         return Some("Unknown calculation operation.");
     }
+    if config.url.len() > 8192 || (node.kind == 41 && !valid_link_url(&config.url)) {
+        return Some("A link needs a valid HTTP or HTTPS address.");
+    }
     None
+}
+
+pub fn valid_link_url(value: &str) -> bool {
+    let Some(rest) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+    else {
+        return false;
+    };
+    !rest.is_empty()
+        && !rest.starts_with('/')
+        && rest
+            .split(['/', '?', '#'])
+            .next()
+            .is_some_and(|host| !host.is_empty())
+        && !value.chars().any(|c| c.is_control() || c.is_whitespace())
 }
 
 pub fn variable_reference_error(
@@ -291,13 +820,36 @@ pub fn variable_reference_error(
     }
     None
 }
-#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
 pub struct Layout {
     pub left: i32,
     pub top: i32,
     pub width: i32,
     pub height: i32,
     pub accent: bool,
+    pub spacing: i32,
+    pub padding: i32,
+    pub columns: u32,
+    pub expand: bool,
+    /// Sibling order is independent of graph indices and connections.
+    pub order: i32,
+}
+impl Default for Layout {
+    fn default() -> Self {
+        Self {
+            left: 0,
+            top: 0,
+            width: 0,
+            height: 0,
+            accent: false,
+            spacing: 12,
+            padding: 12,
+            columns: 2,
+            expand: false,
+            order: 0,
+        }
+    }
 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
@@ -346,7 +898,7 @@ pub fn valid_color(value: &str) -> bool {
 pub const PYTHON_CODE: &str = "import sys\nvalue = sys.stdin.read()\nprint(value.upper())\n";
 pub const RUST_CODE: &str = "use std::io::{self, Read};\nfn main() {\n    let mut value = String::new();\n    io::stdin().read_to_string(&mut value).unwrap();\n    println!(\"{}\", value.to_uppercase());\n}\n";
 pub const TYPES: [&str; 4] = ["Оболочка", "Приложение", "Виджет", "Расширение"];
-pub const BLOCKS: [&str; 29] = [
+pub const BLOCKS: [&str; 43] = [
     "При открытии",
     "Кнопка",
     "Текст",
@@ -376,8 +928,22 @@ pub const BLOCKS: [&str; 29] = [
     "Branch",
     "Calculate",
     "Record list",
+    "Column",
+    "Row",
+    "Grid",
+    "Panel",
+    "Image",
+    "Checkbox",
+    "Number input",
+    "Password input",
+    "Separator",
+    "Heading",
+    "Expander",
+    "Spinner",
+    "Link button",
+    "Text area",
 ];
-pub const DEFAULT: [&str; 29] = [
+pub const DEFAULT: [&str; 43] = [
     "Старт",
     "Нажать",
     "Привет!",
@@ -407,6 +973,20 @@ pub const DEFAULT: [&str; 29] = [
     "hello",
     "Calculate",
     "Tasks",
+    "Column",
+    "Row",
+    "Grid",
+    "Panel",
+    "Image",
+    "Accept",
+    "Amount",
+    "Password",
+    "Separator",
+    "Heading",
+    "More details",
+    "Loading",
+    "Open website",
+    "Write here",
 ];
 pub fn block_source(kind: usize) -> bool {
     !block_outlets(kind).is_empty()
@@ -415,14 +995,56 @@ pub fn block_target(kind: usize) -> bool {
     !block_inlets(kind).is_empty()
 }
 pub fn block_visible(kind: usize) -> bool {
-    matches!(kind, 1 | 2 | 7..=9 | 18..=21 | 23 | 28)
+    matches!(kind, 1 | 2 | 7..=9 | 18..=21 | 23 | 28..=42)
+}
+
+pub fn block_container(kind: usize) -> bool {
+    matches!(kind, 29..=32 | 39)
+}
+
+pub fn input_kind(kind: usize) -> bool {
+    matches!(kind, 7 | 9 | 18 | 19 | 21 | 34..=36 | 39 | 42)
+}
+
+pub fn property_supported(kind: usize, property: PropertyKind) -> bool {
+    match property {
+        PropertyKind::Visible | PropertyKind::Enabled => block_visible(kind),
+        PropertyKind::Text => matches!(kind, 1 | 2 | 8 | 9 | 21 | 32 | 34 | 36 | 38 | 39 | 41 | 42),
+        PropertyKind::Value => matches!(kind, 7 | 9 | 18..=21 | 34..=36 | 39 | 40 | 42),
+    }
+}
+
+pub fn action_target_supported(kind: usize, action: ActionKind) -> bool {
+    match action {
+        ActionKind::SetText => property_supported(kind, PropertyKind::Text),
+        ActionKind::SetValue => property_supported(kind, PropertyKind::Value),
+        ActionKind::SetVisible | ActionKind::ToggleVisible => {
+            property_supported(kind, PropertyKind::Visible)
+        }
+        ActionKind::SetEnabled => property_supported(kind, PropertyKind::Enabled),
+        ActionKind::Clear => matches!(kind, 9 | 21 | 23 | 28 | 36 | 42),
+        ActionKind::Emit => block_outlets(kind).contains(&Outlet::Value),
+        _ => false,
+    }
+}
+
+pub fn block_events(kind: usize) -> &'static [EventKind] {
+    match kind {
+        1 | 41 => &[EventKind::Click, EventKind::Open],
+        9 | 21 | 36 | 42 => &[EventKind::Change, EventKind::Submit, EventKind::Open],
+        7 | 18 | 19 | 28 | 34 | 35 | 39 => &[EventKind::Change, EventKind::Open],
+        0 => &[EventKind::Open],
+        3..=6 | 10..=17 | 22 | 24..=27 => &[EventKind::Change],
+        _ if block_visible(kind) => &[EventKind::Open],
+        _ => &[],
+    }
 }
 
 pub fn block_outlets(kind: usize) -> &'static [Outlet] {
     match kind {
         26 => &[Outlet::Yes, Outlet::No, Outlet::Error],
         3 | 4 | 10..=17 | 22 | 24 | 25 | 27 | 28 => &[Outlet::Value, Outlet::Error],
-        0 | 1 | 5..=7 | 9 | 18 | 19 | 21 => &[Outlet::Value],
+        0 | 1 | 5..=7 | 9 | 18 | 19 | 21 | 34..=36 | 39 | 41 | 42 => &[Outlet::Value],
         _ => &[],
     }
 }
@@ -430,7 +1052,7 @@ pub fn block_outlets(kind: usize) -> &'static [Outlet] {
 pub fn block_inlets(kind: usize) -> &'static [Inlet] {
     match kind {
         27 => &[Inlet::A, Inlet::B, Inlet::Run],
-        2..=4 | 8 | 10..=17 | 20 | 22..=26 | 28 => &[Inlet::Value],
+        2..=4 | 8 | 10..=17 | 20 | 22..=26 | 28 | 38 | 40 => &[Inlet::Value],
         _ => &[],
     }
 }
@@ -448,7 +1070,7 @@ pub fn default_inlet(kind: usize) -> Inlet {
 }
 
 pub fn block_icon(kind: usize) -> &'static str {
-    const ICONS: [&str; 29] = [
+    const ICONS: [&str; 43] = [
         "media-playback-start-symbolic",
         "input-mouse-symbolic",
         "format-text-bold-symbolic",
@@ -478,6 +1100,20 @@ pub fn block_icon(kind: usize) -> &'static str {
         "view-list-tree-symbolic",
         "accessories-calculator-symbolic",
         "view-list-symbolic",
+        "view-list-symbolic",
+        "view-dual-symbolic",
+        "view-grid-symbolic",
+        "view-app-grid-symbolic",
+        "image-x-generic-symbolic",
+        "object-select-symbolic",
+        "accessories-calculator-symbolic",
+        "dialog-password-symbolic",
+        "list-remove-symbolic",
+        "format-text-bold-symbolic",
+        "pan-down-symbolic",
+        "content-loading-symbolic",
+        "insert-link-symbolic",
+        "text-x-generic-symbolic",
     ];
     ICONS
         .get(kind)
@@ -485,7 +1121,7 @@ pub fn block_icon(kind: usize) -> &'static str {
         .unwrap_or("application-x-executable-symbolic")
 }
 pub fn block_help(kind: usize) -> &'static str {
-    const HELP: [&str; 29] = [
+    const HELP: [&str; 43] = [
         "Передаёт значение один раз при открытии окна.",
         "При нажатии передаёт надпись кнопки.",
         "Показывает начальную надпись или последнее полученное значение.",
@@ -515,6 +1151,20 @@ pub fn block_help(kind: usize) -> &'static str {
         "Send the original value through Yes or No according to the selected condition. Invalid numeric input uses Error.",
         "Store numbers received at A and B. An event at Run calculates the result; Error receives missing values or failed calculations.",
         "Add, edit, complete, filter, and remove records stored in a List variable. Incoming text adds a record; changes emit the complete list as JSON.",
+        "Arrange child objects vertically. Set spacing, padding, and expansion in the object properties.",
+        "Arrange child objects horizontally. Child order is independent of the signal graph.",
+        "Arrange child objects in a responsive grid with the configured number of columns.",
+        "Group related objects in a titled panel. Child objects use a vertical layout.",
+        "Display an image embedded in the project. The image is carried into exported applications.",
+        "Choose a Boolean value. Bind Value to a Boolean variable or add a Value changes action.",
+        "Enter a number within Minimum and Maximum. Step controls the increment.",
+        "Enter concealed text and submit with Enter. Project files and variables are not encrypted.",
+        "Separate sections of an interface with a horizontal line.",
+        "Display a prominent heading. Incoming signals or Text bindings update its caption.",
+        "Show or hide a nested section. Bind Value to a Boolean variable to control expansion.",
+        "Show an activity indicator. Bind Value to a Boolean variable or send true or false.",
+        "Open the configured HTTP or HTTPS address. Click actions can also run before navigation.",
+        "Edit multiple lines directly. Emit changes as you type, or submit with Ctrl+Enter.",
     ];
     HELP.get(kind).copied().unwrap_or("")
 }
@@ -781,8 +1431,164 @@ impl Dispatch {
 }
 
 impl Page {
+    /// Remap a copied design without changing signal-connection indices.
+    pub fn regenerate_ids(&mut self) -> BTreeMap<String, String> {
+        let mut ids = BTreeMap::new();
+        ids.insert(self.id.clone(), new_object_id());
+        for node in &self.nodes {
+            ids.insert(node.id.clone(), new_object_id());
+        }
+        self.id = ids[&self.id].clone();
+        for node in &mut self.nodes {
+            node.id = ids[&node.id].clone();
+            if let Some(parent) = ids.get(&node.parent) {
+                node.parent = parent.clone();
+            }
+            for rule in &mut node.actions {
+                if (rule.action.targets_widget() || rule.action == ActionKind::Navigate)
+                    && let Some(target) = ids.get(&rule.target)
+                {
+                    rule.target = target.clone();
+                }
+                if rule.source == ValueSource::Widget
+                    && let Some(source) = ids.get(&rule.value)
+                {
+                    rule.value = source.clone();
+                }
+            }
+        }
+        ids
+    }
+
+    pub fn node_index(&self, id: &str) -> Option<usize> {
+        self.nodes.iter().position(|node| node.id == id)
+    }
+
+    /// Direct children in visual order. Graph indices never change when reordered.
+    pub fn children(&self, parent: &str) -> Vec<usize> {
+        let mut children: Vec<_> = self
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(index, node)| (node.parent == parent).then_some(index))
+            .collect();
+        children.sort_by_key(|&index| (self.nodes[index].layout.order, index));
+        children
+    }
+
+    /// Descendants in visual preorder, excluding the requested root itself.
+    pub fn descendants(&self, index: usize) -> Vec<usize> {
+        let Some(root) = self.nodes.get(index) else {
+            return Vec::new();
+        };
+        let mut result = Vec::new();
+        let mut seen = BTreeSet::from([index]);
+        let mut pending = self.children(&root.id);
+        pending.reverse();
+        while let Some(index) = pending.pop() {
+            if !seen.insert(index) {
+                continue;
+            }
+            result.push(index);
+            let mut children = self.children(&self.nodes[index].id);
+            children.reverse();
+            pending.extend(children);
+        }
+        result
+    }
+
+    pub fn validate_tree(&self) -> Result<(), String> {
+        let mut ids = BTreeMap::new();
+        for (index, node) in self.nodes.iter().enumerate() {
+            if crate::app_data::validate_data_id(&node.id).is_err()
+                || ids.insert(node.id.as_str(), index).is_some()
+            {
+                return Err(tr("Every object needs a unique, valid ID.").into());
+            }
+        }
+        for (index, node) in self.nodes.iter().enumerate() {
+            if !node.parent.is_empty() && !block_visible(node.kind) {
+                return Err(tr("Only visible objects can be placed inside a container.").into());
+            }
+            let mut parent = node.parent.as_str();
+            let mut seen = BTreeSet::from([index]);
+            let mut depth = 0;
+            while !parent.is_empty() {
+                let Some(&parent_index) = ids.get(parent) else {
+                    return Err(tr("An object's parent container no longer exists.").into());
+                };
+                if !block_container(self.nodes[parent_index].kind) {
+                    return Err(tr("An object's parent must be a container.").into());
+                }
+                if !seen.insert(parent_index) {
+                    return Err(
+                        tr("A container cannot contain itself or one of its ancestors.").into(),
+                    );
+                }
+                depth += 1;
+                if depth > MAX_TREE_DEPTH {
+                    return Err(tr("The object tree exceeds 32 nested containers.").into());
+                }
+                parent = &self.nodes[parent_index].parent;
+            }
+        }
+        Ok(())
+    }
+
+    /// Reparent an object atomically; the subtree and graph connections stay intact.
+    pub fn set_parent(&mut self, index: usize, parent: &str) -> Result<(), String> {
+        let Some(node) = self.nodes.get(index) else {
+            return Err(tr("The selected object no longer exists.").into());
+        };
+        if !block_visible(node.kind) {
+            return Err(tr("Only visible objects can be placed inside a container.").into());
+        }
+        let previous = node.parent.clone();
+        self.nodes[index].parent = parent.into();
+        if let Err(error) = self.validate_tree() {
+            self.nodes[index].parent = previous;
+            return Err(error);
+        }
+        self.move_before(index, None)
+    }
+
+    /// Move before another sibling, or to the end when `before` is `None`.
+    pub fn move_before(&mut self, index: usize, before: Option<usize>) -> Result<(), String> {
+        let Some(node) = self.nodes.get(index) else {
+            return Err(tr("The selected object no longer exists.").into());
+        };
+        if let Some(before) = before {
+            let Some(other) = self.nodes.get(before) else {
+                return Err(tr("The selected object no longer exists.").into());
+            };
+            if node.parent != other.parent {
+                return Err(tr("Reordering requires two objects in the same container.").into());
+            }
+            if before == index {
+                return Ok(());
+            }
+        }
+        let mut siblings = self.children(&node.parent);
+        siblings.retain(|&sibling| sibling != index);
+        let insertion = before
+            .and_then(|before| siblings.iter().position(|&sibling| sibling == before))
+            .unwrap_or(siblings.len());
+        siblings.insert(insertion, index);
+        for (order, index) in siblings.into_iter().enumerate() {
+            self.nodes[index].layout.order = order as i32;
+        }
+        Ok(())
+    }
+
     pub fn add(&mut self, k: usize, x: f64, y: f64, s: &str) -> usize {
         self.nodes.push(Node {
+            id: new_object_id(),
+            name: s.chars().take(160).collect(),
+            parent: String::new(),
+            visible: true,
+            enabled: true,
+            actions: Vec::new(),
+            bindings: Vec::new(),
             config: BlockConfig::for_kind(k),
             appearance: Appearance::default(),
             code: match k {
@@ -798,19 +1604,56 @@ impl Page {
             group: String::new(),
             layout: Layout {
                 left: 24,
-                top: 24 + 60 * self.nodes.iter().filter(|n| block_visible(n.kind)).count() as i32,
+                top: (24 + 60 * self.nodes.iter().filter(|n| block_visible(n.kind)).count() as i32)
+                    .min(10000),
                 accent: k == 1,
+                order: self.nodes.len() as i32,
                 ..Default::default()
             },
         });
         self.nodes.len() - 1
     }
     pub fn remove(&mut self, i: usize) {
-        self.nodes.remove(i);
-        self.links.retain(|link| link.from != i && link.to != i);
-        for link in &mut self.links {
-            link.from -= usize::from(link.from > i);
-            link.to -= usize::from(link.to > i)
+        if i >= self.nodes.len() {
+            return;
+        }
+        let mut removed: BTreeSet<_> = self.descendants(i).into_iter().collect();
+        removed.insert(i);
+        let removed_ids: BTreeSet<_> = removed
+            .iter()
+            .map(|&index| self.nodes[index].id.clone())
+            .collect();
+        let mut mapping = vec![None; self.nodes.len()];
+        let mut next = 0;
+        for (old, position) in mapping.iter_mut().enumerate() {
+            if !removed.contains(&old) {
+                *position = Some(next);
+                next += 1;
+            }
+        }
+        self.nodes = std::mem::take(&mut self.nodes)
+            .into_iter()
+            .enumerate()
+            .filter_map(|(index, node)| (!removed.contains(&index)).then_some(node))
+            .collect();
+        self.links = std::mem::take(&mut self.links)
+            .into_iter()
+            .filter_map(|link| {
+                Some(Connection::ports(
+                    *mapping.get(link.from)?.as_ref()?,
+                    link.outlet,
+                    *mapping.get(link.to)?.as_ref()?,
+                    link.inlet,
+                ))
+            })
+            .collect();
+        for node in &mut self.nodes {
+            node.actions.retain(|rule| {
+                !(rule.action.targets_widget() && removed_ids.contains(&rule.target)
+                    || rule.action.uses_value()
+                        && rule.source == ValueSource::Widget
+                        && removed_ids.contains(&rule.value))
+            });
         }
     }
     pub fn connect(&mut self, a: usize, b: usize) -> Result<(), String> {
@@ -1031,7 +1874,7 @@ impl Page {
                         .push(FlowEvent::Delay(index, value, node.config.delay_ms));
                     true
                 }
-                2 | 8 | 10 | 11 | 20 | 23..=25 | 28 => {
+                2 | 8 | 10 | 11 | 20 | 23..=25 | 28 | 38 | 40 => {
                     dispatch.events.push(FlowEvent::Value(index, value));
                     true
                 }
@@ -1045,6 +1888,14 @@ impl Page {
     }
 }
 impl Project {
+    pub fn object_count(&self) -> usize {
+        self.pages
+            .iter()
+            .chain(self.components.iter().map(|component| &component.page))
+            .map(|page| page.nodes.len())
+            .sum()
+    }
+
     pub fn new(kind: usize, template: bool) -> Self {
         Self::new_in(kind, template, crate::i18n::language())
     }
@@ -1084,7 +1935,7 @@ impl Project {
             .collect();
         }
         Self {
-            version: 6,
+            version: PROJECT_VERSION,
             language: language.into(),
             name: in_language(
                 language,
@@ -1099,20 +1950,320 @@ impl Project {
             pages: vec![p],
             variables: Vec::new(),
             data_id: crate::app_data::new_data_id(),
+            components: Vec::new(),
         }
     }
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.pages
+            .iter()
+            .flat_map(|page| &page.nodes)
+            .find(|node| node.id == id)
+    }
+
+    /// Components can refer to their own objects, application variables and screens.
+    /// Their object references must never accidentally depend on a live instance.
+    fn action_node(&self, owner: &Node, id: &str) -> Option<&Node> {
+        if let Some(component) = self
+            .components
+            .iter()
+            .find(|component| component.page.nodes.iter().any(|node| node.id == owner.id))
+        {
+            component.page.nodes.iter().find(|node| node.id == id)
+        } else {
+            self.node(id)
+        }
+    }
+
+    pub fn action_error(&self, node: &Node, rule: &ActionRule) -> Option<String> {
+        use crate::app_data::{ValueKind, parse_value};
+        let error = |message| Some(tr(message).to_string());
+        if !block_events(node.kind).contains(&rule.event) {
+            return error("This object does not provide the selected event.");
+        }
+        if rule.target.len() > 1024 || rule.value.len() > 256 * 1024 {
+            return error("An action exceeds the supported text size.");
+        }
+        if rule.action.targets_widget() {
+            let Some(target) = self.action_node(node, &rule.target) else {
+                return error("Choose an existing target object for this action.");
+            };
+            if !action_target_supported(target.kind, rule.action) {
+                return error("The target object does not support this action.");
+            }
+        } else {
+            match rule.action {
+                ActionKind::Navigate => {
+                    if !self.pages.iter().any(|page| page.id == rule.target) {
+                        return error("Choose an existing screen for this action.");
+                    }
+                }
+                ActionKind::WriteVariable | ActionKind::AppendRecord => {
+                    let Some(variable) = self.variables.iter().find(|v| v.name == rule.target)
+                    else {
+                        return error("Choose an existing application variable for this action.");
+                    };
+                    if rule.action == ActionKind::AppendRecord
+                        && (variable.kind != ValueKind::List
+                            || crate::app_data::decode_records(&variable.initial).is_err())
+                    {
+                        return error("Add record needs a List variable containing valid records.");
+                    }
+                    if rule.action == ActionKind::WriteVariable
+                        && rule.source == ValueSource::Literal
+                        && let Err(error) = parse_value(variable.kind, &rule.value)
+                    {
+                        return Some(error);
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !rule.action.uses_value() {
+            return None;
+        }
+        match rule.source {
+            ValueSource::Widget => {
+                let Some(source) = self.action_node(node, &rule.value) else {
+                    return error("Choose an existing source object for this action.");
+                };
+                if !property_supported(source.kind, PropertyKind::Value)
+                    && !property_supported(source.kind, PropertyKind::Text)
+                    && source.kind != 28
+                {
+                    return error("The source object does not provide a readable value.");
+                }
+            }
+            ValueSource::Variable => {
+                if !self.variables.iter().any(|v| v.name == rule.value) {
+                    return error("Choose an existing source variable for this action.");
+                }
+            }
+            ValueSource::Literal => {
+                let expected = match rule.action {
+                    ActionKind::SetVisible | ActionKind::SetEnabled => Some(ValueKind::Boolean),
+                    ActionKind::SetValue => {
+                        self.action_node(node, &rule.target)
+                            .and_then(|target| match target.kind {
+                                7 | 34 | 39 | 40 => Some(ValueKind::Boolean),
+                                18 | 20 | 35 => Some(ValueKind::Number),
+                                _ => None,
+                            })
+                    }
+                    _ => None,
+                };
+                if let Some(kind) = expected
+                    && let Err(error) = parse_value(kind, &rule.value)
+                {
+                    return Some(error);
+                }
+                if rule.action == ActionKind::AppendRecord
+                    && (rule.value.trim().is_empty() || rule.value.len() > 4096)
+                {
+                    return error("Record text must contain 1–4096 bytes and cannot be blank.");
+                }
+            }
+            ValueSource::Event => {}
+        }
+        None
+    }
+
+    pub fn binding_error(&self, node: &Node, binding: &PropertyBinding) -> Option<String> {
+        use crate::app_data::ValueKind;
+        let error = |message| Some(tr(message).to_string());
+        if !property_supported(node.kind, binding.property) {
+            return error("This object does not support the selected property.");
+        }
+        let Some(variable) = self.variables.iter().find(|v| v.name == binding.variable) else {
+            return error("Choose an existing application variable for this binding.");
+        };
+        if binding.two_way && (binding.property != PropertyKind::Value || !input_kind(node.kind)) {
+            return error("Two-way bindings are available only for input values.");
+        }
+        let expected = match binding.property {
+            PropertyKind::Visible | PropertyKind::Enabled => Some(ValueKind::Boolean),
+            PropertyKind::Value => Some(match node.kind {
+                7 | 34 | 39 | 40 => ValueKind::Boolean,
+                18 | 20 | 35 => ValueKind::Number,
+                _ => ValueKind::Text,
+            }),
+            PropertyKind::Text => None,
+        };
+        if expected.is_some_and(|expected| expected != variable.kind) {
+            return error("The variable type does not match this property.");
+        }
+        None
+    }
+
+    pub fn variable_is_used(&self, name: &str) -> bool {
+        self.pages
+            .iter()
+            .chain(self.components.iter().map(|component| &component.page))
+            .flat_map(|page| &page.nodes)
+            .any(|node| {
+                matches!(node.kind, 24 | 25 | 28) && node.config.variable == name
+                    || node.bindings.iter().any(|binding| binding.variable == name)
+                    || node.actions.iter().any(|rule| {
+                        matches!(
+                            rule.action,
+                            ActionKind::WriteVariable | ActionKind::AppendRecord
+                        ) && rule.target == name
+                            || rule.action.uses_value()
+                                && rule.source == ValueSource::Variable
+                                && rule.value == name
+                    })
+            })
+    }
+
+    /// Renames design references; on-disk application values are not migrated.
+    pub fn rename_variable(&mut self, old: &str, new: &str) -> Result<(), String> {
+        if old == new {
+            return Ok(());
+        }
+        if !crate::app_data::valid_variable_name(new)
+            || self.variables.iter().any(|variable| variable.name == new)
+        {
+            return Err(tr("Choose a unique, valid variable name.").into());
+        }
+        let Some(variable) = self
+            .variables
+            .iter_mut()
+            .find(|variable| variable.name == old)
+        else {
+            return Err(tr("The selected variable no longer exists.").into());
+        };
+        variable.name = new.into();
+        for node in self
+            .pages
+            .iter_mut()
+            .chain(
+                self.components
+                    .iter_mut()
+                    .map(|component| &mut component.page),
+            )
+            .flat_map(|page| &mut page.nodes)
+        {
+            if matches!(node.kind, 24 | 25 | 28) && node.config.variable == old {
+                node.config.variable = new.into();
+            }
+            for binding in &mut node.bindings {
+                if binding.variable == old {
+                    binding.variable = new.into();
+                }
+            }
+            for rule in &mut node.actions {
+                if matches!(
+                    rule.action,
+                    ActionKind::WriteVariable | ActionKind::AppendRecord
+                ) && rule.target == old
+                {
+                    rule.target = new.into();
+                }
+                if rule.source == ValueSource::Variable && rule.value == old {
+                    rule.value = new.into();
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Deleting an object/screen also removes rules that could otherwise point at it.
+    pub fn prune_references(&mut self) {
+        let pages: BTreeSet<_> = self.pages.iter().map(|page| page.id.clone()).collect();
+        let live_objects: BTreeSet<_> = self
+            .pages
+            .iter()
+            .flat_map(|page| &page.nodes)
+            .map(|node| node.id.clone())
+            .collect();
+        let variables: BTreeSet<_> = self.variables.iter().map(|v| v.name.clone()).collect();
+        for (page, component) in self.pages.iter_mut().map(|page| (page, false)).chain(
+            self.components
+                .iter_mut()
+                .map(|component| (&mut component.page, true)),
+        ) {
+            let own_objects: BTreeSet<_> = page.nodes.iter().map(|node| node.id.clone()).collect();
+            let objects = if component {
+                &own_objects
+            } else {
+                &live_objects
+            };
+            for node in &mut page.nodes {
+                node.actions.retain(|rule| {
+                    (!rule.action.targets_widget() || objects.contains(&rule.target))
+                        && (rule.action != ActionKind::Navigate || pages.contains(&rule.target))
+                        && (!matches!(
+                            rule.action,
+                            ActionKind::WriteVariable | ActionKind::AppendRecord
+                        ) || variables.contains(&rule.target))
+                        && (!rule.action.uses_value()
+                            || match rule.source {
+                                ValueSource::Widget => objects.contains(&rule.value),
+                                ValueSource::Variable => variables.contains(&rule.value),
+                                _ => true,
+                            })
+                });
+                node.bindings
+                    .retain(|binding| variables.contains(&binding.variable));
+            }
+        }
+    }
+
+    pub fn remove_node(&mut self, page: usize, index: usize) {
+        if let Some(page) = self.pages.get_mut(page) {
+            page.remove(index);
+            self.prune_references();
+        }
+    }
+
+    pub fn remove_page(&mut self, index: usize) -> Result<(), String> {
+        if self.pages.len() <= 1 {
+            return Err(tr("A project needs at least one screen.").into());
+        }
+        if index >= self.pages.len() {
+            return Err(tr("The selected screen no longer exists.").into());
+        }
+        self.pages.remove(index);
+        self.prune_references();
+        Ok(())
+    }
+
+    pub fn duplicate_page(&mut self, index: usize) -> Result<usize, String> {
+        let Some(original) = self.pages.get(index) else {
+            return Err(tr("The selected screen no longer exists.").into());
+        };
+        if self.pages.len() >= 128 || self.object_count() + original.nodes.len() > 10_000 {
+            return Err(
+                tr("Project exceeds the supported size (128 scenes, 10,000 blocks)").into(),
+            );
+        }
+        let mut copy = original.clone();
+        copy.regenerate_ids();
+        copy.name = format!(
+            "{} ({})",
+            original.name.chars().take(240).collect::<String>(),
+            tr("copy")
+        );
+        let mut staged = self.clone();
+        staged.pages.push(copy);
+        Self::parse(&serde_json::to_string(&staged).map_err(|error| error.to_string())?)?;
+        let index = staged.pages.len() - 1;
+        *self = staged;
+        Ok(index)
+    }
+
     pub fn parse(data: &str) -> Result<Self, String> {
         let mut p: Self = serde_json::from_str(data)
             .map_err(|e| crate::i18n::format("Ошибка формата проекта • {}", &[&e.to_string()]))?;
-        if !(1..=6).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
+        if !(1..=PROJECT_VERSION).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
             return Err(tr("Неизвестная версия или тип проекта").into());
         }
         if !["en", "ru"].contains(&p.language.as_str()) {
             return Err(tr("Unsupported project language").into());
         }
         if p.pages.len() > 128
+            || p.components.len() > 128
             || p.name.len() > 1024
-            || p.pages.iter().map(|page| page.nodes.len()).sum::<usize>() > 10_000
+            || p.object_count() > 10_000
         {
             return Err(
                 tr("Project exceeds the supported size (128 scenes, 10,000 blocks)").into(),
@@ -1123,7 +2274,41 @@ impl Project {
         }
         crate::app_data::validate_data_id(&p.data_id)?;
         crate::app_data::validate_definitions(&p.variables)?;
-        for page in &mut p.pages {
+        let mut identities = BTreeSet::new();
+        for component in &p.components {
+            if component.name.trim().is_empty()
+                || component.name.len() > 1024
+                || crate::app_data::validate_data_id(&component.id).is_err()
+                || !identities.insert(component.id.clone())
+            {
+                return Err(tr("Every component needs a name and a unique, valid ID.").into());
+            }
+        }
+        let mut action_count = 0usize;
+        let mut action_bytes = 0usize;
+        for page in p
+            .pages
+            .iter_mut()
+            .chain(p.components.iter_mut().map(|component| &mut component.page))
+        {
+            if p.version <= 6 {
+                if page.id.is_empty() {
+                    page.id = new_object_id();
+                }
+                for node in &mut page.nodes {
+                    if node.id.is_empty() {
+                        node.id = new_object_id();
+                    }
+                    if node.name.is_empty() {
+                        node.name = node.text.chars().take(160).collect();
+                    }
+                }
+            }
+            if crate::app_data::validate_data_id(&page.id).is_err()
+                || !identities.insert(page.id.clone())
+            {
+                return Err(tr("Every screen needs a unique, valid ID.").into());
+            }
             if page.layout_mode > 2 {
                 return Err(tr("Unknown layout mode.").into());
             }
@@ -1137,6 +2322,8 @@ impl Project {
                 n.kind >= BLOCKS.len()
                     || n.text.len() > 256 * 1024
                     || n.group.len() > 1024
+                    || n.name.len() > 1024
+                    || n.parent.len() > 96
                     || !(0.0..=3800.).contains(&n.x)
                     || !(0.0..=2900.).contains(&n.y)
             }) {
@@ -1152,7 +2339,27 @@ impl Project {
                     };
                 }
             }
+            if p.version <= 6 {
+                // Before format 7, flow layouts derived order from positions.
+                let mut order: Vec<_> = (0..page.nodes.len()).collect();
+                if page.layout_mode != 0 {
+                    order.sort_by_key(|&index| {
+                        let layout = &page.nodes[index].layout;
+                        if page.layout_mode == 2 {
+                            (layout.left, layout.top, index)
+                        } else {
+                            (layout.top, layout.left, index)
+                        }
+                    });
+                }
+                for (position, index) in order.into_iter().enumerate() {
+                    page.nodes[index].layout.order = position as i32;
+                }
+            }
             for node in &page.nodes {
+                if !identities.insert(node.id.clone()) {
+                    return Err(tr("Every object needs a unique, valid ID.").into());
+                }
                 let a = &node.appearance;
                 if ![&a.background, &a.foreground, &a.border]
                     .iter()
@@ -1164,7 +2371,12 @@ impl Project {
                     || a.align > 2
                     || !(8..=512).contains(&a.image_size)
                     || a.image.len() > 5 * 1024 * 1024
+                    || a.image_name.len() > 1024
                     || node.code.len() > 256 * 1024
+                    || !(0..=512).contains(&node.layout.spacing)
+                    || !(0..=512).contains(&node.layout.padding)
+                    || !(1..=64).contains(&node.layout.columns)
+                    || !(0..=2000).contains(&node.layout.order)
                     || [
                         node.layout.left,
                         node.layout.top,
@@ -1176,17 +2388,62 @@ impl Project {
                 {
                     return Err(tr("Некорректные настройки оформления или размер кода").into());
                 }
+                if node.actions.len() > 64 || node.bindings.len() > 4 {
+                    return Err(tr(
+                        "An object supports at most 64 actions and 4 property bindings.",
+                    )
+                    .into());
+                }
+                action_count = action_count.saturating_add(node.actions.len());
+                action_bytes = action_bytes.saturating_add(
+                    node.actions
+                        .iter()
+                        .map(|rule| rule.value.len())
+                        .sum::<usize>(),
+                );
                 if let Some(error) = configuration_error(node)
                     .or_else(|| variable_reference_error(node, &p.variables))
                 {
                     return Err(tr(error).into());
                 }
             }
+            page.validate_tree()?;
             for link in std::mem::take(&mut page.links) {
                 page.connect_ports(link.from, link.outlet, link.to, link.inlet)?
             }
         }
-        p.version = 6;
+        if action_count > 10_000 || action_bytes > MAX_EVENT_BYTES {
+            return Err(tr(
+                "Project actions exceed the supported size (10,000 actions, 16 MiB text).",
+            )
+            .into());
+        }
+        for node in p
+            .pages
+            .iter()
+            .chain(p.components.iter().map(|component| &component.page))
+            .flat_map(|page| &page.nodes)
+        {
+            for (index, binding) in node.bindings.iter().enumerate() {
+                if node.bindings[..index]
+                    .iter()
+                    .any(|other| other.property == binding.property)
+                {
+                    return Err(
+                        tr("Each object property can have only one variable binding.").into(),
+                    );
+                }
+                if let Some(error) = p.binding_error(node, binding) {
+                    return Err(error);
+                }
+            }
+            for rule in &node.actions {
+                if let Some(error) = p.action_error(node, rule) {
+                    return Err(error);
+                }
+            }
+        }
+        p.version = PROJECT_VERSION;
         Ok(p)
     }
 }
@@ -1382,7 +2639,7 @@ mod release_tests {
         old.as_object_mut().unwrap().remove("language");
         old["pages"][0]["nodes"][0]["text"] = "Проект / custom {} text".into();
         let project = Project::parse(&old.to_string()).unwrap();
-        assert_eq!(project.version, 6);
+        assert_eq!(project.version, PROJECT_VERSION);
         assert_eq!(project.language, "ru");
         assert_eq!(project.pages[0].nodes[0].text, "Проект / custom {} text");
         assert_eq!(
@@ -1617,7 +2874,7 @@ mod workflow_tests {
             }
         }
         let project = Project::parse(&data.to_string()).unwrap();
-        assert_eq!(project.version, 6);
+        assert_eq!(project.version, PROJECT_VERSION);
         assert_eq!(project.pages[0].layout_mode, 0);
         assert_eq!(project.pages[0].nodes[0].config, BlockConfig::default());
     }
@@ -1697,7 +2954,7 @@ mod data_flow_tests {
         old.as_object_mut().unwrap().remove("data_id");
         old["pages"][0]["links"] = serde_json::json!([[0, 1], [1, 2]]);
         let imported = Project::parse(&old.to_string()).unwrap();
-        assert_eq!(imported.version, 6);
+        assert_eq!(imported.version, PROJECT_VERSION);
         assert!(crate::app_data::validate_data_id(&imported.data_id).is_ok());
         assert_eq!(
             imported.pages[0].links,

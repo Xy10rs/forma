@@ -18,11 +18,16 @@ for language in ru en; do
     grep -q '^WORKFLOW FEATURES OK' "$log"
     grep -q '^PERSISTENT DATA FEATURES OK' "$log"
     grep -q '^EDITOR DATA FEATURES OK' "$log"
+    grep -q '^DESIGN WORKSPACE FEATURES OK' "$log"
+    grep -q '^STUDIO INSPECTOR OK' "$log"
+    grep -q '^STUDIO RUNTIME OK' "$log"
+    grep -q '^STUDIO DEMO FEATURES OK' "$log"
     sample=$(sed -n 's/^EXPORT //p' "$log")
     for phase in write read; do
-        FORMA_APP_DATA_DIR="$state/$language/appdata" FORMA_EXPECT_PERSISTENCE="$phase" PATH="$desktop_path" FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 "$python" tests/display.py "$sample/forma_output" >"$log"
+        FORMA_APP_DATA_DIR="$state/$language/appdata" FORMA_EXPECT_PERSISTENCE="$phase" PATH="$desktop_path" FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 FORMA_EXPECT_STUDIO=1 "$python" tests/display.py "$sample/forma_output" >"$log"
         cat "$log"
         grep -q "^EXPORTED PERSISTENT DATA OK $phase" "$log"
         grep -q '^EXPORTED PYTHON AND RUST OK' "$log"
+        grep -q '^STUDIO RUNTIME OK' "$log"
     done
 done

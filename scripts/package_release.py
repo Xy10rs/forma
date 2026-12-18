@@ -48,6 +48,7 @@ TREE_SUFFIXES = {
     "tests": {".py", ".sh", ".rs", ".toml", ".json", ".png", ".svg", ".txt"},
     "example/src": {".rs", ".css", ".txt"},
     "example/tests": {".rs", ".py", ".sh", ".png", ".svg", ".txt", ".json"},
+    "examples": {".json", ".md"},
     "licenses": None,
 }
 GITHUB_SUFFIXES = {".yml", ".yaml", ".md", ".txt", ".json", ".toml", ".sh", ".py", ".js", ".mjs", ".cjs"}

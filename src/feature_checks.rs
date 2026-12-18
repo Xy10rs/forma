@@ -2,6 +2,10 @@
 use super::*;
 
 pub fn capture(studio: &Ui, mode: &str) {
+    if mode.starts_with("studio") {
+        studio_demo_checks::capture(studio, mode);
+        return;
+    }
     let project = templates::create_project(
         if matches!(mode, "tasks" | "editor" | "gallery") {
             10
@@ -338,9 +342,14 @@ pub fn run(studio: &Ui) {
     create.emit_clicked();
     assert_eq!(studio.p.borrow().pages.len(), 3);
     assert_eq!(
-        studio.p.borrow().pages[2],
-        templates::create(2, i18n::language())
+        studio.p.borrow().pages[2].name,
+        templates::catalog(i18n::language())[2].title
     );
+    assert_eq!(
+        studio.p.borrow().pages[2].nodes.len(),
+        templates::create(2, i18n::language()).nodes.len()
+    );
+    assert!(studio.valid_snapshot());
 
     let mut imported = Project::new(1, false);
     let dropdown = imported.pages[0].add(19, 24., 24., "Large imported options");

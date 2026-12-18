@@ -5,6 +5,7 @@ mod i18n;
 mod jobs;
 mod record_list;
 mod scripting;
+mod studio_runtime_checks;
 mod toolchain;
 // The model is shared with the editor; this runtime uses only part of it.
 #[allow(dead_code)]
@@ -23,6 +24,9 @@ fn main() {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         let w = runtime::preview(a, &p, true);
         if std::env::var_os("FORMA_TEST").is_some() {
+            if std::env::var_os("FORMA_EXPECT_STUDIO").is_some() {
+                studio_runtime_checks::run(a, true);
+            }
             if let Ok(phase) = std::env::var("FORMA_EXPECT_PERSISTENCE") {
                 data_runtime_checks::verify_export(&w, &p, &phase);
             }

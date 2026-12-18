@@ -2,6 +2,31 @@
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
+## 1.3.0
+
+### A unified visual application studio
+
+- Design, Logic, Data, Components and Resources workspaces share the same project and selection. The screen selector is available above the workspaces.
+- A live design canvas and object tree, with nested containers, parent selection, sibling ordering, object names, visible/enabled state, and one undo transaction per drag.
+- Fourteen new block types bring the library to **43**: Column, Row, Grid, Panel, Image, Checkbox, Number input, Password input, Separator, Heading, Expander, Spinner, Link button, and Text area.
+- Container spacing, padding, grid columns, expansion, and viewport presets. Root free placement and the earlier flow layouts remain available. Viewport presets do not change the Linux export target.
+- Visual Click, Change, Submit and Open rules for supported objects. Twelve actions cover text/value/visibility/enabled properties, variable writes, record insertion, clearing, screen navigation, notification, clipboard, and graph signals.
+- Event, literal, object-value and variable-value sources. Actions run in displayed order; a failed action stops the remaining sequence. They share the runtime's bounded work queue.
+- Typed Text, Value, Visible and Enabled property bindings, including two-way values for supported inputs. Programmatic binding refresh does not simulate user gestures.
+- Named reusable component snapshots preserve a selected subtree, its internal connections, actions and bindings. Insertion creates independent instances with fresh identities. Updating the catalog does not change existing copies.
+- Data workspace shows definitions and their object references. Resources lists embedded images and optional Python/Rust extensions.
+- The two-screen Daybook starter demonstrates nested design, tasks, notes, settings, persisted variables, navigation, bindings and a component. Earlier templates remain available.
+
+### Editing integrity and compatibility
+
+- Project format **7** adds stable screen/object identities, hierarchy, sibling order, event rules, bindings and components. Formats **1–6** migrate on load; old editors cannot read format 7.
+- Copy/paste and screen duplication remap internal targets. Deletion removes subtree objects and prunes references. Parent cycles, excessive nesting, duplicate IDs and incompatible bindings are rejected.
+- Undo/redo preserves a selected object's identity when it survives the operation. Variable-removal checks include actions, bindings and component snapshots.
+- Existing persistence, recovery, source export and code-execution consent remain available. Generated applications use the same hierarchy and event/binding runtime.
+- English remains the default. New controls, dialogs, guides and release materials include Russian localization. AI assistance is disclosed prominently.
+
+Validation of this release is recorded in [RELEASE_1.3.0_VALIDATION.md](docs/RELEASE_1.3.0_VALIDATION.md).
+
 ## 1.2.0
 
 ### Applications that remember their data

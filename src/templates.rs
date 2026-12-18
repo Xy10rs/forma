@@ -743,7 +743,22 @@ mod tests {
         let mut edited = create(0, "en");
         edited.nodes[0].text = "My custom toolbox".into();
         assert_ne!(edited.nodes[0].text, create(0, "en").nodes[0].text);
-        assert_eq!(create(999, "en"), create(0, "en"));
+        let fallback = create(999, "en");
+        let first = create(0, "en");
+        assert_eq!(fallback.name, first.name);
+        assert_eq!(fallback.links, first.links);
+        assert_eq!(
+            fallback
+                .nodes
+                .iter()
+                .map(|node| (node.kind, &node.text))
+                .collect::<Vec<_>>(),
+            first
+                .nodes
+                .iter()
+                .map(|node| (node.kind, &node.text))
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]

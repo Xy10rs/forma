@@ -16,7 +16,15 @@ mod record_list;
 mod runtime;
 mod scripting;
 mod studio_data;
+mod studio_demo;
+mod studio_demo_checks;
+mod studio_design;
+mod studio_design_checks;
+mod studio_inspector;
+mod studio_inspector_checks;
+mod studio_library;
 mod studio_release;
+mod studio_runtime_checks;
 mod studio_tools;
 mod templates;
 mod toolchain;
@@ -61,6 +69,11 @@ struct Studio {
     scroll: gtk::ScrolledWindow,
     drag: RefCell<Option<(Project, usize)>>,
     clipboard: RefCell<Option<Page>>,
+    workspace: gtk::Stack,
+    design: RefCell<Option<Rc<studio_design::Designer>>>,
+    library: RefCell<Option<Rc<studio_library::Library>>>,
+    screen: gtk::DropDown,
+    syncing_screen: Cell<bool>,
 }
 fn clear(b: &Panel) {
     while let Some(w) = b.first_child() {
@@ -191,7 +204,13 @@ impl Studio {
             p.name,
             tr(TYPES[p.kind])
         ));
-        self.canvas.queue_draw()
+        self.canvas.queue_draw();
+        if let Some(design) = self.design.borrow().as_ref() {
+            design.queue_sync();
+        }
+        if let Some(library) = self.library.borrow().as_ref() {
+            library.queue_sync();
+        }
     }
     fn refresh(self: &Ui) {
         self.update();
@@ -211,9 +230,22 @@ impl Studio {
             self.msg(tr("История пуста"));
             return;
         };
-        self.page.set(self.page.get().min(p.pages.len() - 1));
+        let old_page = self.p.borrow().pages[self.page.get()].id.clone();
+        let selected_id = self.sel.get().and_then(|i| {
+            self.p.borrow().pages[self.page.get()]
+                .nodes
+                .get(i)
+                .map(|n| n.id.clone())
+        });
+        self.page.set(
+            p.pages
+                .iter()
+                .position(|page| page.id == old_page)
+                .unwrap_or_else(|| self.page.get().min(p.pages.len() - 1)),
+        );
+        let selected = selected_id.and_then(|id| p.pages[self.page.get()].node_index(&id));
         b.borrow_mut().push(self.p.replace(p));
-        self.select(None);
+        self.select(selected);
         self.refresh();
         self.msg(if redo {
             tr("Изменение повторено")
@@ -225,9 +257,47 @@ impl Studio {
         self.port.set(None);
         self.sel.set(i);
         self.inspect();
-        self.canvas.queue_draw()
+        self.canvas.queue_draw();
+        if let Some(design) = self.design.borrow().as_ref() {
+            design.selection();
+            design.queue_sync();
+        }
+        if let Some(library) = self.library.borrow().as_ref() {
+            library.queue_sync();
+        }
     }
     fn sidebar(self: &Ui) {
+        self.syncing_screen.set(true);
+        let names: Vec<_> = self
+            .p
+            .borrow()
+            .pages
+            .iter()
+            .map(|p| p.name.clone())
+            .collect();
+        let current_names: Vec<String> = self
+            .screen
+            .model()
+            .map(|model| {
+                (0..model.n_items())
+                    .filter_map(|i| {
+                        model
+                            .item(i)
+                            .and_then(|item| item.downcast::<gtk::StringObject>().ok())
+                            .map(|item| item.string().to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        if current_names != names {
+            self.screen.set_model(Some(&gtk::StringList::new(
+                &names.iter().map(String::as_str).collect::<Vec<_>>(),
+            )));
+        }
+        if self.screen.selected() != self.page.get() as u32 {
+            self.screen.set_selected(self.page.get() as u32);
+        }
+        self.syncing_screen.set(false);
         clear(&self.pages);
         for (i, p) in self.p.borrow().pages.iter().enumerate() {
             let u = self.clone();
@@ -254,19 +324,28 @@ impl Studio {
     }
     fn add(self: &Ui, k: usize) {
         if self.p.borrow().pages[self.page.get()].nodes.len() >= 2000
-            || self
-                .p
-                .borrow()
-                .pages
-                .iter()
-                .map(|p| p.nodes.len())
-                .sum::<usize>()
-                >= 10_000
+            || self.p.borrow().object_count() >= 10_000
         {
             self.msg(tr("This graph has reached its block limit."));
             return;
         }
         let z = self.zoom.get();
+        let parent = if self.workspace.visible_child_name().as_deref() == Some("design")
+            && block_visible(k)
+        {
+            self.sel
+                .get()
+                .and_then(|i| {
+                    self.p.borrow().pages[self.page.get()]
+                        .nodes
+                        .get(i)
+                        .filter(|n| block_container(n.kind))
+                        .map(|n| n.id.clone())
+                })
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         let x = (self.scroll.hadjustment().value() / z + 32.).min(3800.);
         let y = (self.scroll.vadjustment().value() / z + 32.).min(2900.);
         self.edit(|p| {
@@ -297,6 +376,9 @@ impl Studio {
                 }
             }
             let i = page.add(k, pos.0, pos.1, i18n::in_language(&p.language, DEFAULT[k]));
+            if !parent.is_empty() {
+                let _ = page.set_parent(i, &parent);
+            }
             if k == 19 {
                 page.nodes[i].config.options = ["Option 1", "Option 2", "Option 3"]
                     .iter()
@@ -385,7 +467,7 @@ impl Studio {
                     tr("Удалить текущую схему"),
                     move || {
                         u.edit(|p| {
-                            p.pages.remove(j);
+                            let _ = p.remove_page(j);
                         });
                         u.page.set(0);
                         u.refresh()
@@ -440,6 +522,7 @@ impl Studio {
             );
         }
         self.block_configuration(j, i, n);
+        self.object_configuration(j, i, n);
         self.field(
             tr("Группа перемещения"),
             &n.group,
@@ -553,7 +636,10 @@ impl Studio {
             tr("Удалить блок"),
             tr("Удалить со связями"),
             move || {
-                u.edit(|p| p.pages[j].remove(i));
+                u.edit(|p| {
+                    p.pages[j].remove(i);
+                    p.prune_references();
+                });
                 u.select(None)
             },
         )
@@ -1188,7 +1274,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     let w = gtk::ApplicationWindow::builder()
         .application(app)
         .title("Forma")
-        .default_width(1290)
+        .default_width(1440)
         .default_height(820)
         .build();
     let root = Panel::new(Vertical, 0);
@@ -1201,7 +1287,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     header.pack_end(&right);
     let brand = label("Forma", "brand");
     left.append(&brand);
-    let p = templates::create_project(10, i18n::language());
+    let p = studio_demo::create(i18n::language());
     let u = Rc::new(Studio {
         app: app.clone(),
         session: studio_release::Session::new(),
@@ -1209,7 +1295,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         saved: RefCell::new(Some(p.clone())),
         p: RefCell::new(p),
         page: Cell::new(0),
-        sel: Cell::new(Some(2)),
+        sel: Cell::new(None),
         port: Cell::new(None),
         past: Default::default(),
         future: Default::default(),
@@ -1218,7 +1304,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         props: Panel::new(Vertical, 12),
         pages: Panel::new(Vertical, 3),
         status: label(
-            tr("Готово  •  Нажмите на правый контакт блока, затем на получателя"),
+            tr("Ready · Select an object to edit its properties, events and data bindings."),
             "status",
         ),
         title: label("", "heading"),
@@ -1229,6 +1315,11 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         scroll: gtk::ScrolledWindow::new(),
         drag: Default::default(),
         clipboard: Default::default(),
+        workspace: gtk::Stack::new(),
+        design: Default::default(),
+        library: Default::default(),
+        screen: gtk::DropDown::from_strings(&[]),
+        syncing_screen: Cell::new(false),
     });
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     u.title.set_max_width_chars(28);
@@ -1279,11 +1370,11 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     );
     act!(
         &right,
-        "view-grid-symbolic",
-        tr("Макет"),
-        tr("Разместить элементы текущей схемы"),
+        "applications-graphics",
+        tr("Design"),
+        tr("Design the current screen"),
         a,
-        a.layout_editor()
+        a.workspace.set_visible_child_name("design")
     );
     act!(&right, "system-run", "", tr("Собрать"), a, a.output(1));
     act!(
@@ -1341,9 +1432,58 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         }
     );
     u.block_library(&nav);
+    let center = Panel::new(Vertical, 0);
+    center.set_hexpand(true);
+    center.set_vexpand(true);
+    body.append(&center);
+    let workspace_bar = Panel::new(Horizontal, 8);
+    padded(&workspace_bar, 8);
+    workspace_bar.append(&label(tr("Screen"), "dim-label"));
+    u.screen.set_widget_name("studio-screen");
+    u.screen.set_tooltip_text(Some(tr("Choose a screen")));
+    workspace_bar.append(&u.screen);
+    act!(
+        &workspace_bar,
+        "list-add",
+        "",
+        tr("Add screen"),
+        a,
+        a.add_scheme()
+    );
+    let weak = Rc::downgrade(&u);
+    u.screen.connect_selected_notify(move |choice| {
+        if let Some(studio) = weak.upgrade() {
+            if studio.syncing_screen.get() {
+                return;
+            }
+            let page = choice.selected() as usize;
+            if page >= studio.p.borrow().pages.len() || page == studio.page.get() {
+                return;
+            }
+            studio.page.set(page);
+            studio.select(None);
+            studio.sidebar();
+            studio.home();
+        }
+    });
+    let workspaces = gtk::StackSwitcher::new();
+    workspaces.set_stack(Some(&u.workspace));
+    workspaces.set_halign(gtk::Align::End);
+    workspaces.set_hexpand(true);
+    workspace_bar.append(&workspaces);
+    center.append(&workspace_bar);
+    u.workspace.set_hexpand(true);
+    u.workspace.set_vexpand(true);
+    u.workspace
+        .set_transition_type(gtk::StackTransitionType::None);
+    center.append(&u.workspace);
+    let design = studio_design::Designer::new(&u);
+    u.workspace
+        .add_titled(&design.widget(), Some("design"), tr("Design"));
+    u.design.replace(Some(design.clone()));
     let mid = Panel::new(Vertical, 0);
     mid.set_hexpand(true);
-    body.append(&mid);
+    u.workspace.add_titled(&mid, Some("logic"), tr("Logic"));
     let tools = Panel::new(Horizontal, 5);
     tools.add_css_class("tools");
     mid.append(&tools);
@@ -1439,6 +1579,41 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     let a = u.clone();
     drag.connect_drag_end(move |_, _, _| a.end());
     u.canvas.add_controller(drag.clone());
+    let library = studio_library::Library::new(&u);
+    u.workspace
+        .add_titled(&library.data_widget(), Some("data"), tr("Data"));
+    u.workspace.add_titled(
+        &library.components_widget(),
+        Some("components"),
+        tr("Components"),
+    );
+    u.workspace.add_titled(
+        &library.resources_widget(),
+        Some("resources"),
+        tr("Resources"),
+    );
+    u.library.replace(Some(library.clone()));
+    let weak = Rc::downgrade(&u);
+    let navigation = ns.downgrade();
+    u.workspace.connect_visible_child_name_notify(move |stack| {
+        if let Some(nav) = navigation.upgrade() {
+            nav.set_visible(stack.visible_child_name().as_deref() == Some("logic"));
+        }
+        if let Some(studio) = weak.upgrade() {
+            let active = stack
+                .visible_child_name()
+                .is_some_and(|name| name == "design");
+            if let Some(design) = studio.design.borrow().as_ref() {
+                design.set_active(active);
+            }
+            if let Some(library) = studio.library.borrow().as_ref() {
+                library.queue_sync();
+            }
+        }
+    });
+    u.workspace.set_visible_child_name("design");
+    ns.set_visible(false);
+    design.set_active(true);
     let inspector = Panel::new(Vertical, 20);
     padded(&inspector, 18);
     inspector.append(&label(tr("ИНСПЕКТОР"), "section"));
@@ -1511,9 +1686,14 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
         .emit_clicked();
     assert_eq!(u.p.borrow().kind, 2);
     assert_eq!(
-        u.p.borrow().pages[0],
-        templates::create(0, i18n::language())
+        u.p.borrow().pages[0].name,
+        templates::catalog(i18n::language())[0].title
     );
+    assert_eq!(
+        u.p.borrow().pages[0].nodes.len(),
+        templates::create(0, i18n::language()).nodes.len()
+    );
+    assert!(u.valid_snapshot());
     for k in [0, 2, 3] {
         let preview = runtime::preview(&u.app, &Project::new(k, true), false);
         glib::timeout_add_local_once(Duration::from_millis(400), move || preview.close());
@@ -1625,6 +1805,10 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
     feature_checks::run(&u);
     data_checks::run(&u);
     editor_data_checks::run(&u);
+    studio_design_checks::run(&u);
+    studio_inspector_checks::run(&u);
+    studio_runtime_checks::run(&u.app, false);
+    studio_demo_checks::run(&u);
     verify_customization(&u);
     u.reset(Project::new(1, true), None);
     u.edit(|p| {
@@ -1707,13 +1891,14 @@ fn verify_customization(studio: &Ui) {
     assert!(descendants(&rendered).iter().any(|w| w.is::<gtk::Image>()));
     assert_eq!(rendered.width_request(), 200);
     let p = Project {
-        version: 6,
+        version: PROJECT_VERSION,
         data_id: app_data::new_data_id(),
         variables: vec![],
         language: i18n::language().into(),
         name: "Проверка кода".into(),
         kind: 1,
         pages: vec![Page::template(5), Page::template(6)],
+        components: vec![],
     };
     let window = runtime::preview(&studio.app, &p, false);
     let widgets = descendants(window.upcast_ref());

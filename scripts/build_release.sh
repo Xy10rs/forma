@@ -95,7 +95,7 @@ trap 'exit 143' TERM
 for forma_phase in write read; do
 if timeout 120s env GSETTINGS_BACKEND=memory FORMA_TEST=1 \
     FORMA_APP_DATA_DIR="$forma_app_data" FORMA_EXPECT_PERSISTENCE="$forma_phase" \
-    FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 PATH=/usr/bin:/bin \
+    FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 FORMA_EXPECT_STUDIO=1 PATH=/usr/bin:/bin \
     "$forma_python" tests/display.py "$forma_root/example/forma_output" >"$forma_log" 2>&1; then
     cat "$forma_log"
 else
@@ -109,6 +109,10 @@ if ! grep -q '^EXPORTED PYTHON AND RUST OK' "$forma_log"; then
 fi
 if ! grep -q '^EXPORTED WORKFLOWS OK' "$forma_log"; then
     printf '%s\n' 'The tracked example did not complete its workflow startup test.' >&2
+    exit 1
+fi
+if ! grep -q '^STUDIO RUNTIME OK' "$forma_log"; then
+    printf '%s\n' 'The tracked example did not complete its studio runtime checks.' >&2
     exit 1
 fi
 

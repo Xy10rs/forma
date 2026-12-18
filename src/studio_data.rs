@@ -93,11 +93,7 @@ impl Studio {
                 "",
                 tr("Remove variable definition"),
                 move || {
-                    let used = studio.p.borrow().pages.iter().any(|p| {
-                        p.nodes
-                            .iter()
-                            .any(|n| matches!(n.kind, 24 | 25 | 28) && n.config.variable == name)
-                    });
+                    let used = studio.p.borrow().variable_is_used(&name);
                     if used {
                         studio.msg(tr("This variable is used by a block. Change its binding before removing the definition."));
                         return;

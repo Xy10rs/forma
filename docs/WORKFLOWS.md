@@ -1,4 +1,6 @@
-# Building tools with Forma 1.2
+# Forma block and data reference
+
+For the integrated Forma 1.3 workspaces, nested interfaces, 43 block types, actions, bindings and components, start with the [Studio guide](STUDIO.md). This document retains the detailed reference for the original 29 graph/data blocks and the earlier single-screen templates. Forma now starts with the two-screen Studio project.
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
@@ -29,7 +31,7 @@ These ten templates use vertical flow and the built-in blocks; they need no Pyth
 | Keyword gate | Events | Try text with and without the configured substring. |
 | Unit converter | Numbers | Convert a distance from kilometres to miles. |
 
-The original Greeting, Text input, Switch setting, Clock and network, Python processing, and Rust processing templates remain available. An empty graph is also available: **20 prepared templates plus a blank starting point**.
+The original Greeting, Text input, Switch setting, Clock and network, Python processing, and Rust processing templates remain available. The **20 earlier prepared templates and a blank starting point** sit alongside the complete two-screen Studio project described in the [Studio guide](STUDIO.md).
 
 Four additional templates demonstrate the 1.2 data and control-flow features:
 
@@ -40,7 +42,7 @@ Four additional templates demonstrate the 1.2 data and control-flow features:
 | Price and quantity | Change the two sliders, then press Calculate; A and B hold their current numbers and Run performs the multiplication. |
 | Number branches | Submit a positive number, zero, a negative number, and invalid text to exercise Yes, No, and Error outputs. |
 
-The initial editor project is Task planner. The four newest templates appear first in the gallery, followed by the earlier examples. Templates that need variables add their definitions to the project. When a name is already in use, a numbered name is chosen so each added workflow has separate data bindings.
+The initial editor project is the two-screen Studio project. Task planner and the other earlier templates remain available in the gallery. Templates that need variables add their definitions to the project. When a name is already in use, a numbered name is chosen so each added workflow has separate data bindings.
 
 Open **Preview (F5)** to try the selected example. Open **Debug preview (F8)** when you also want to see the values traveling through its graph. Closing and reopening a preview starts a fresh session.
 
@@ -63,7 +65,9 @@ This example converts an input to uppercase and adds a label. It uses only built
 
 A Text block can also be a static label with no incoming connection. Use several outgoing connections when the same input should feed more than one result. Connections must remain acyclic.
 
-## The 29 blocks
+## The original 29 graph and data blocks
+
+The [Studio guide's expanded library](STUDIO.md#the-expanded-element-library) describes the fourteen additional containers and GTK elements introduced in 1.3.
 
 ### Events, controls, and visible outputs
 
@@ -230,10 +234,10 @@ Click the graph background to open its properties, then choose its **Application
 | Mode | Placement |
 | --- | --- |
 | Free placement | Uses each visible element's explicit application position and minimum size. |
-| Vertical flow | Places elements in a vertical sequence, ordered by application top position, then left position. |
-| Horizontal flow | Places elements in a horizontal sequence, ordered by application left position, then top position. |
+| Vertical flow | Places root elements in a vertical sequence using their sibling order. |
+| Horizontal flow | Places root elements in a horizontal sequence using their sibling order. |
 
-The **Layout** editor changes those application positions and therefore the order in flow modes. Apply its changes to keep them; closing without applying discards that layout edit. Flow modes use natural widget sizing and the space available in the window. They arrange one sequence rather than wrapping a grid into new rows.
+In **Design**, **Move earlier** and **Move later** change sibling order independently of graph positions. Imported format 1–6 projects receive an order matching the older position-based flow layout. Flow modes use natural widget sizing and the space available in the window. They arrange one sequence; use a **Grid** container for multiple columns and nest Rows, Columns, Panels, or Expanders for a richer interface.
 
 The graph canvas describes connections. **Arrange graph (Ctrl+Shift+A)** changes graph positions only; it preserves the application layout. The algorithm places connected blocks by dependency depth and wraps long chains within the canvas. Very large graphs that cannot fit its arrangement bounds remain unchanged with an explanation; split them into smaller workflows. The current arrangement capacity is at most 368 non-overlapping blocks, even though a graph can store more.
 
@@ -249,9 +253,9 @@ Use **Appearance…** for colors, fonts, borders, wrapping, button styles, and e
 
 To copy several connected blocks, give them the same nonempty **Movement group** name, select a member, and use **Ctrl+C** while the canvas has focus. **Ctrl+X** cuts the same selection. **Ctrl+V** pastes into the current graph, including a different graph in the same editor session.
 
-The copied fragment contains connections between its own blocks. Connections to blocks outside the fragment are not copied. Cutting removes the selected blocks and their incident connections. Pasted groups receive distinct names, so dragging the copy does not move the original group. Undo is available for cuts and pastes. An ungrouped selection copies only that block.
+The copied fragment contains connections between its own blocks and descendants of any selected containers. Connections to blocks outside the fragment are not copied. Cutting removes the selected objects and their incident connections. Pasted groups receive distinct names, so dragging the copy does not move the original group. Stable object IDs and internal action references are remapped for the copy. Undo is available for cuts and pastes. See [component and copy behavior](STUDIO.md#reuse-components) for external action references.
 
-**Ctrl+D** duplicates one block without connections. **Duplicate workflow** copies the complete graph, its connections, configuration, and application layout into another tab.
+**Ctrl+D** duplicates the selected object or group with its subtree and internal connections. **Duplicate workflow** copies the complete screen, its connections, configuration, bindings, actions, and application layout into another tab. References within the copy receive fresh identities.
 
 ## Check a graph before building
 
@@ -263,7 +267,7 @@ The copied fragment contains connections between its own blocks. Connections to 
 | Suggestion | Event with no destination, processing block with no input, unreachable branch, unused result, empty code, or a zero divisor | Connect the intended path or change the configuration; an intentional unused branch can remain a design choice. |
 | Information | Empty graph, no visible controls, constant Format text, runtime requirement, or overlapping free-placement positions | Decide whether it matches the intended design. |
 
-Static Text labels need no event input. An unreachable branch is determined structurally. A graph with valid connections can still encounter runtime input errors, so also try realistic and invalid values in preview. After editing, use **Check again** to refresh the results.
+Static Text labels need no event input. Actions and two-way bindings can provide behavior without graph connections. Checks also report invalid object hierarchies, unsupported actions, missing references, and invalid property bindings. An unreachable graph branch is determined structurally. A design with valid references can still encounter runtime input errors, so also try realistic and invalid values in preview. After editing, use **Check again** to refresh the results.
 
 ## Inspect live signals
 
@@ -286,7 +290,7 @@ The monitor is useful for an input that disappears at Equals/Contains, a JSON pa
 
 ## Save, export, and upgrade
 
-Save the JSON design before distributing it. Format **6** stores variable definitions, the application-data identity, and named connection ports alongside the existing block and layout settings. Forma 1.2 reads formats **1–5**; older editors cannot read format 6. Keep an original before migrating a project that must still open in an older editor. A manual save retains the immediately previous saved bytes in `.bak`, and later saves replace that backup.
+Save the JSON design before distributing it. Format **7** adds stable screen/object identities, nested layouts, actions, property bindings, and component snapshots to the variable definitions, application-data identity, named connection ports, and existing block settings. Forma 1.3 reads formats **1–6**; older editors cannot read format 7. Keep an original before migrating a project that must still open in an older editor. A manual save retains the immediately previous saved bytes in `.bak`, and later saves replace that backup.
 
 The project's signal language remains independent of the editor language. Existing Russian conditions continue to receive values such as `Да` and `Нет`; user-authored labels, code, and options are retained as written.
 
@@ -294,4 +298,4 @@ Source export includes the current JSON snapshot and a standalone Rust project u
 
 Python/Rust code runs with the current user's permissions after the relevant explicit action or consent. Inline execution is limited to ten seconds, Rust compilation to thirty seconds, combined stdout/stderr to 1 MiB, and pending code events to 32 per graph. The full application build is limited to twenty minutes and a 16 MiB log.
 
-The [1.2.0 validation record](RELEASE_1.2.0_VALIDATION.md) records the checks actually completed for the release. A successful graph check alone is not a release test result.
+The [1.3.0 validation record](RELEASE_1.3.0_VALIDATION.md) records the checks completed for the current release. The [1.2.0 record](RELEASE_1.2.0_VALIDATION.md) remains historical. A successful graph check alone is not a release test result.

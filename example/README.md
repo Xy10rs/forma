@@ -25,7 +25,7 @@ Forma's build.log records build output.
 
 ## Project and custom code
 
-project.json uses Forma project format v6 and preserves its signal language.
+project.json uses Forma project format v7 and preserves its signal language.
 Open it in Forma to continue editing. Changes to project.json require a rebuild;
 changes to the exported Rust source do not automatically update the editor.
 User labels and source code are preserved exactly as authored.

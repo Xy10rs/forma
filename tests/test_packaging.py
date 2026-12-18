@@ -11,6 +11,8 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import package_release as packaging
 
+PIN = b'[toolchain]\nchannel="1.100.1"\nprofile="minimal"\ncomponents=["rustfmt"]\n'
+
 
 def elf(machine=62):
     header = bytearray(64)
@@ -29,6 +31,7 @@ class PackagingTests(unittest.TestCase):
         self.root.mkdir()
         for name in packaging.COMMON_REQUIRED:
             self.write(name, "source\n")
+        self.write("rust-toolchain.toml", PIN)
         self.write("Cargo.toml", '[package]\nname="forma"\nversion="1.0.0"\n')
         for directory in packaging.TREE_SUFFIXES:
             (self.root / directory).mkdir(parents=True, exist_ok=True)
@@ -55,7 +58,6 @@ class PackagingTests(unittest.TestCase):
         self.write("packaging/appimage/forma.desktop", "[Desktop Entry]\nType=Application\n")
         self.write("packaging/appimage/old.AppImage", "MUST NOT SHIP")
         self.write(".gitignore", "target/\n")
-        self.write("rust-toolchain.toml", '[toolchain]\nchannel="1.100.1"\n')
         self.write("scripts/launch.sh", "#!/bin/sh\nexit 0\n", 0o751)
         self.write("src/main.rs", "fn main() {}\n", 0o640)
         for name in (".git/config", "target/debug/forma", "dist/old.zip", ".getagent/receipt.json",
@@ -73,6 +75,8 @@ class PackagingTests(unittest.TestCase):
             self.assertIn("packaging/appimage/forma.desktop", names)
             self.assertIn(".gitignore", names)
             self.assertIn("rust-toolchain.toml", names)
+            self.assertNotIn("rust-toolchain.release.toml", names)
+            self.assertEqual(archive.read(prefix + "rust-toolchain.toml"), PIN)
             self.assertNotIn("bin/forma-studio", names)
             self.assertNotIn("example/forma_output", names)
             for name in names:
@@ -83,7 +87,6 @@ class PackagingTests(unittest.TestCase):
 
     def test_archives_are_reproducible_and_both_checksum_manifests_match(self):
         self.binary_inputs()
-        self.write("rust-toolchain.toml", '[toolchain]\nchannel="1.100.1"\n')
         self.write(".github/workflows/ci.yml", "name: CI\n")
         first, digest, _ = packaging.write_archive(self.root, self.root / "dist/a.zip", source=False)
         second, second_digest, _ = packaging.write_archive(self.root, self.root / "dist/b.zip", source=False)
@@ -92,8 +95,11 @@ class PackagingTests(unittest.TestCase):
         self.assertEqual(first.with_name("a.zip.sha256").read_text(), f"{hashlib.sha256(first.read_bytes()).hexdigest()}  a.zip\n")
         with zipfile.ZipFile(first) as archive:
             prefix = "Forma-1.0.0-linux-x86_64/"
-            # The bundled source must retain the configuration used by its release helper.
-            self.assertIn(prefix + "rust-toolchain.toml", archive.namelist())
+            # Keep the exact release pin without changing the user's active Rust.
+            self.assertNotIn(prefix + "rust-toolchain.toml", archive.namelist())
+            self.assertNotIn(prefix + "rust-toolchain", archive.namelist())
+            self.assertIn(prefix + "rust-toolchain.release.toml", archive.namelist())
+            self.assertEqual(archive.read(prefix + "rust-toolchain.release.toml"), PIN)
             self.assertIn(prefix + ".github/workflows/ci.yml", archive.namelist())
             manifest = archive.read(prefix + "SHA256SUMS").decode()
             for line in manifest.splitlines():
@@ -103,6 +109,61 @@ class PackagingTests(unittest.TestCase):
                 mode = archive.getinfo(prefix + name).external_attr >> 16
                 self.assertTrue(stat.S_ISREG(mode))
                 self.assertEqual(mode & 0o777, 0o755)
+
+    def test_extracted_binary_can_be_repacked_and_recover_the_source_pin(self):
+        self.binary_inputs()
+        # ZIP files omit empty directories; include an allowed file in every
+        # required source directory so this fixture can be packaged after extraction.
+        for directory, suffixes in packaging.TREE_SUFFIXES.items():
+            suffix = sorted(suffixes)[0] if suffixes else ".txt"
+            self.write(f"{directory}/fixture{suffix}", "fixture\n")
+        self.write(".github/workflows/ci.yml", "name: CI\n")
+        destination = Path(self.temporary.name) / "original.zip"
+        source = Path(self.temporary.name) / "source.zip"
+        packaging.write_archive(self.root, destination, source=False, epoch=1700000000)
+        packaging.write_archive(self.root, source, source=True, epoch=1700000000)
+        extracted = Path(self.temporary.name) / "extracted"
+        with zipfile.ZipFile(destination) as archive:
+            archive.extractall(extracted)
+            for info in archive.infolist():
+                (extracted / info.filename).chmod(info.external_attr >> 16 & 0o777)
+        bundle = extracted / "Forma-1.0.0-linux-x86_64"
+        self.assertFalse((bundle / "rust-toolchain.toml").exists())
+        self.assertEqual((bundle / "rust-toolchain.release.toml").read_bytes(), PIN)
+        repacked = Path(self.temporary.name) / "repacked.zip"
+        recovered = Path(self.temporary.name) / "recovered-source.zip"
+        packaging.write_archive(bundle, repacked, source=False, epoch=1700000000)
+        packaging.write_archive(bundle, recovered, source=True, epoch=1700000000)
+        self.assertEqual(repacked.read_bytes(), destination.read_bytes())
+        self.assertEqual(recovered.read_bytes(), source.read_bytes())
+        with zipfile.ZipFile(recovered) as archive:
+            prefix = "Forma-1.0.0-source/"
+            self.assertEqual(archive.read(prefix + "rust-toolchain.toml"), PIN)
+            self.assertNotIn(prefix + "rust-toolchain.release.toml", archive.namelist())
+            for line in archive.read(prefix + "SHA256SUMS").decode().splitlines():
+                expected, name = line.split("  ", 1)
+                self.assertEqual(hashlib.sha256(archive.read(prefix + name)).hexdigest(), expected)
+        # Recovering source must not reactivate a pin in the user's binary bundle.
+        self.assertFalse((bundle / "rust-toolchain.toml").exists())
+
+    def test_missing_conflicting_or_symlinked_release_pin_is_rejected(self):
+        pin = self.root / "rust-toolchain.toml"
+        pin.unlink()
+        with self.assertRaisesRegex(packaging.PackagingError, "Missing release toolchain"):
+            packaging.collect_files(self.root, source=True)
+        self.write("rust-toolchain.release.toml", PIN)
+        self.assertIn(Path("rust-toolchain.release.toml"), packaging.collect_files(self.root, source=True))
+        self.write("rust-toolchain.toml", '[toolchain]\nchannel="different"\n')
+        with self.assertRaisesRegex(packaging.PackagingError, "Conflicting release toolchain"):
+            packaging.collect_files(self.root, source=True)
+        self.write("rust-toolchain.toml", PIN)
+        files = packaging.collect_files(self.root, source=True)
+        self.assertIn(Path("rust-toolchain.toml"), files)
+        self.assertNotIn(Path("rust-toolchain.release.toml"), files)
+        pin.unlink()
+        pin.symlink_to("rust-toolchain.release.toml")
+        with self.assertRaisesRegex(packaging.PackagingError, "Symlink"):
+            packaging.collect_files(self.root, source=True)
 
     def test_release_requires_both_valid_x86_64_executables_and_required_docs(self):
         self.write("bin/forma-studio", elf(), 0o755)

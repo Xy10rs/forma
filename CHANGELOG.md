@@ -2,6 +2,13 @@
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
+## 1.3.0 packaging revision 1
+
+- Keep the release Rust pin under the inactive name `rust-toolchain.release.toml` in binary ZIPs. Launching the extracted editor or building an application beneath that folder now uses the user's normal rustup selection instead of demanding an uninstalled Rust 1.100.1.
+- Preserve the canonical pin in source archives and explicitly select it for requested release rebuilds. Repackaging an extracted binary bundle remains supported; internal checksums follow the actual archive filenames.
+- Use the inactive pin for the example when creating new native packages. Existing editor executables, project format and Rust minimum (1.92) are unchanged.
+- Add regression coverage for archive contents, reproducible repackaging and isolated rustup toolchain selection. Document the reversible fix for the original 1.3.0 ZIP.
+
 ## 1.3.0
 
 ### A unified visual application studio

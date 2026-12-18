@@ -20,8 +20,10 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_EPOCH = int(dt.datetime(2026, 12, 17, tzinfo=dt.timezone.utc).timestamp())
+TOOLCHAIN_FILE = "rust-toolchain.toml"
+RELEASE_TOOLCHAIN_FILE = "rust-toolchain.release.toml"
 COMMON_REQUIRED = (
-    "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "LICENSE", "THIRD_PARTY_NOTICES.md",
+    "Cargo.toml", "Cargo.lock", "LICENSE", "THIRD_PARTY_NOTICES.md",
     "README.md", "README.ru.md", "CHANGELOG.md", "forma",
     "install-desktop.sh", "uninstall-desktop.sh", "src/main.rs",
     "scripts/launch.sh", "scripts/desktop.py", "tests/image.png",
@@ -34,7 +36,7 @@ ROOT_OPTIONAL = (
     "CODE_OF_CONDUCT.md", "SUPPORT.md", "GOVERNANCE.md", "AUTHORS.md",
 )
 SOURCE_CONFIGS = (
-    ".gitignore", ".gitattributes", ".editorconfig", "rust-toolchain.toml",
+    ".gitignore", ".gitattributes", ".editorconfig",
     "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml",
     "deny.toml", ".cargo/config.toml", "CODEOWNERS", "Makefile", "justfile",
     "pyproject.toml", "requirements-dev.txt",
@@ -97,6 +99,26 @@ def regular_file(root: Path, relative: str | Path) -> Path:
     if not stat.S_ISREG(mode):
         raise PackagingError(f"Not a regular file: {relative.as_posix()}")
     return current
+
+
+def toolchain_file(root: Path) -> Path:
+    """Find the reproducible-build pin without activating it in binary bundles."""
+    candidates = []
+    for name in (TOOLCHAIN_FILE, RELEASE_TOOLCHAIN_FILE):
+        if (root / name).exists() or (root / name).is_symlink():
+            regular_file(root, name)
+            candidates.append(Path(name))
+    if not candidates:
+        raise PackagingError(f"Missing release toolchain file: {TOOLCHAIN_FILE} or {RELEASE_TOOLCHAIN_FILE}")
+    if len(candidates) == 2 and (root / candidates[0]).read_bytes() != (root / candidates[1]).read_bytes():
+        raise PackagingError(f"Conflicting release toolchain files: {TOOLCHAIN_FILE} and {RELEASE_TOOLCHAIN_FILE}")
+    return candidates[0]
+
+
+def archive_path(relative: Path, *, source: bool) -> Path:
+    if relative.as_posix() in (TOOLCHAIN_FILE, RELEASE_TOOLCHAIN_FILE):
+        return Path(TOOLCHAIN_FILE if source else RELEASE_TOOLCHAIN_FILE)
+    return relative
 
 
 def tree_files(root: Path, name: str, suffixes: set[str] | None) -> list[Path]:
@@ -171,7 +193,10 @@ def collect_files(root: Path, *, source: bool) -> list[Path]:
     files = {Path(name) for name in COMMON_REQUIRED}
     for name in COMMON_REQUIRED:
         regular_file(root, name)
-    # Both distributions include rebuildable source and its toolchain/config.
+    # Binary bundles preserve the release pin under a name rustup does not read.
+    # Accept that name when repacking a bundle or recovering a source archive.
+    files.add(toolchain_file(root))
+    # Both distributions include rebuildable source and its other configuration.
     for name in ROOT_OPTIONAL + SOURCE_CONFIGS:
         if (root / name).exists() or (root / name).is_symlink():
             regular_file(root, name)
@@ -240,16 +265,17 @@ def write_archive(root: Path, destination: Path, *, source: bool, epoch: int | N
     try:
         with zipfile.ZipFile(temporary, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
             checksums = []
-            for relative in files:
+            for relative in sorted(files, key=lambda p: archive_path(p, source=source).as_posix()):
                 path = regular_file(root, relative)
+                archived = archive_path(relative, source=source)
                 mode = stat.S_IMODE(path.stat().st_mode)
                 digest = hashlib.sha256()
-                info = zip_entry(f"{prefix}/{relative.as_posix()}", mode, timestamp)
+                info = zip_entry(f"{prefix}/{archived.as_posix()}", mode, timestamp)
                 with path.open("rb") as incoming, archive.open(info, "w") as outgoing:
                     for block in iter(lambda: incoming.read(1024 * 1024), b""):
                         outgoing.write(block)
                         digest.update(block)
-                checksums.append(f"{digest.hexdigest()}  {relative.as_posix()}")
+                checksums.append(f"{digest.hexdigest()}  {archived.as_posix()}")
             archive.writestr(zip_entry(f"{prefix}/SHA256SUMS", 0o644, timestamp), "\n".join(checksums) + "\n")
         os.replace(temporary, destination)
     finally:

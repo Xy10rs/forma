@@ -14,6 +14,12 @@ Download packages from [Xy10rs/forma Releases](https://github.com/Xy10rs/forma/r
 | `Forma-1.3.0-linux-x86_64.zip` | Linux with compatible GTK/Libadwaita installed | Uses system libraries. |
 | `Forma-1.3.0-source.zip` | A supported Linux build environment | Requires a local build. |
 
+### Binary ZIP toolchain correction
+
+The original 1.3.0 binary ZIP contains a root `rust-toolchain.toml` that can select an uninstalled Rust 1.100.1 when the editor is launched from the extracted folder. The correction stores that file as `rust-toolchain.release.toml`, preserving release-build information while allowing rustup to use the user's installed toolchain. Rust/Cargo 1.92 or newer is supported. Existing users can apply the [reversible rename in INSTALL.md](INSTALL.md#rust-toolchains-in-prebuilt-downloads) without downloading the editor again.
+
+The packaging revision is named `Forma-1.3.0-linux-x86_64-r1.zip`; it uses the same 1.3.0 editor and example executables and has its own checksum. Extract it into a **new folder**: extracting over the old bundle could leave the old active toolchain file behind. The original release files and tag remain available for verification. Source ZIPs intentionally keep the active release pin.
+
 The native packages use a conservative Debian 13-era dependency floor: glibc 2.41, GTK 4.18, Libadwaita 1.7 and GLib 2.84. These package requirements are stricter than the source project's enabled minimum GTK API. Older distributions may need a local build. The RPM is provided by this project; it is not an official Fedora repository package.
 
 The current Debian release and its component versions are documented in [Debian's release information](https://www.debian.org/releases/) and [Debian 13 release notes](https://www.debian.org/News/2025/20250809). Fedora's current package versions are available in the [Fedora package index](https://packages.fedoraproject.org/).

@@ -45,12 +45,24 @@ case "${FORMA_NATIVE_PACKAGES:-0}" in
     *) printf '%s\n' 'FORMA_NATIVE_PACKAGES must be 0 or 1.' >&2; exit 2 ;;
 esac
 forma_python=$(command -v python3)
-forma_toolchain=$("$forma_python" -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("rust-toolchain.toml").read_text())["toolchain"]["channel"])')
+# Source checkouts have an active pin; binary bundles keep the same pin under
+# a non-active name so ordinary editor use respects the user's Rust toolchain.
+forma_toolchain=$("$forma_python" - <<'PY'
+from pathlib import Path
+import sys
+import tomllib
+sys.path.insert(0, "scripts")
+from package_release import toolchain_file
+root = Path.cwd()
+configuration = root / toolchain_file(root)
+print(tomllib.loads(configuration.read_text(encoding="utf-8"))["toolchain"]["channel"])
+PY
+)
 RUSTUP_TOOLCHAIN=$forma_toolchain
 export RUSTUP_TOOLCHAIN
 forma_actual_rust=$(rustc --version | awk '{print $2}')
 if [ "$forma_actual_rust" != "$forma_toolchain" ]; then
-    printf 'Expected Rust %s from rust-toolchain.toml; found %s. Install the pinned toolchain with rustfmt.\n' "$forma_toolchain" "$forma_actual_rust" >&2
+    printf 'Expected Rust %s from the release toolchain configuration; found %s. Install the pinned toolchain with rustfmt.\n' "$forma_toolchain" "$forma_actual_rust" >&2
     exit 1
 fi
 forma_version=$("$forma_python" -c 'import pathlib,tomllib; print(tomllib.loads(pathlib.Path("Cargo.toml").read_text())["package"]["version"])')

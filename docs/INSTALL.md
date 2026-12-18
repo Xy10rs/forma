@@ -12,6 +12,24 @@ Extract the whole Linux x86-64 release into a permanent folder in your home dire
 
 The launcher keeps your current working directory, so relative project paths continue to work. Use a folder shared with the VSO subsystem (normally your home directory) on Vanilla OS. If a downloaded archive lost executable permissions, run `chmod +x forma scripts/launch.sh install-desktop.sh uninstall-desktop.sh bin/forma-studio` once.
 
+## Rust toolchains in prebuilt downloads
+
+Building an application needs an installed Rust/Cargo toolchain **1.92 or newer**. A prebuilt editor does not require the exact compiler used to build the release. Forma keeps your normal rustup selection, including an explicit `RUSTUP_TOOLCHAIN` or a directory override.
+
+The original `Forma-1.3.0-linux-x86_64.zip` accidentally included an active `rust-toolchain.toml` at its root. Running `./forma --doctor` or building from that directory can therefore report that `1.100.1` is not installed, even when a suitable Rust toolchain is already installed. In the extracted **binary** ZIP directory, keep the release information under an inactive name:
+
+```sh
+mv -n -- rust-toolchain.toml rust-toolchain.release.toml
+./forma --doctor
+./forma
+```
+
+If you have already renamed that file, skip the `mv` command. The rename applies to the downloaded binary bundle, not to a development checkout. If diagnostics still report a Rust error, inspect `rustup toolchain list`, `rustup default` and `rustc --version`; an installed default older than 1.92 still needs an update.
+
+Corrected binary ZIP packaging stores the same release pin as `rust-toolchain.release.toml`, which rustup does not select automatically. The source ZIP and Git checkout retain `rust-toolchain.toml` for reproducible editor builds. `scripts/build_release.sh` reads either location and explicitly selects that release compiler only for a requested release rebuild. Packaging a source ZIP from the binary bundle restores the canonical source filename.
+
+See the [rustup toolchain-selection rules](https://rust-lang.github.io/rustup/overrides.html) for override priority.
+
 ## Vanilla OS 3
 
 Vanilla OS separates the host desktop from the VSO native subsystem. A terminal prompt containing `apx-vso-native` means the terminal is already in that subsystem. Cargo or `cc` can work there while remaining unavailable to an application launched directly on the host.

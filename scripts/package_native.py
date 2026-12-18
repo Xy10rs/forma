@@ -27,7 +27,8 @@ import tarfile
 import tempfile
 
 from package_release import (
-    DEFAULT_EPOCH, ROOT, PackagingError, regular_file, tree_files, validate_elf, version,
+    DEFAULT_EPOCH, RELEASE_TOOLCHAIN_FILE, ROOT, PackagingError, regular_file,
+    toolchain_file, tree_files, validate_elf, version,
 )
 
 APP_ID = "io.forma.Studio"
@@ -135,7 +136,7 @@ def stage_payload(root: Path, payload: Path, release: str, epoch: int) -> dict:
         copy(root, relative, app / relative, 0o755)
     for name in ("Cargo.toml", "Cargo.lock", "project.json", "README.md", "LICENSE"):
         copy(root, "example/" + name, app / "example" / name)
-    copy(root, "rust-toolchain.toml", app / "example/rust-toolchain.toml")
+    copy(root, toolchain_file(root), app / "example" / RELEASE_TOOLCHAIN_FILE)
     for name in ("example/src", "example/tests"):
         for relative in tree_files(root, name, {".rs", ".py", ".sh", ".png", ".svg", ".txt", ".json"}):
             copy(root, relative, app / relative)

@@ -2,7 +2,7 @@
   "schema_version": 2,
   "application": {
     "name": "Forma",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "license": "MIT"
   },
   "platform": "x86_64-unknown-linux-gnu",
@@ -11,15 +11,15 @@
     "cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-unknown-linux-gnu --manifest-path Cargo.toml",
     "cargo metadata --locked --offline --format-version 1 --filter-platform x86_64-unknown-linux-gnu --manifest-path example/Cargo.toml"
   ],
-  "cargo_lock_sha256": "e5fac819fa6f12e985bdfe3bb41ac45e572973fe2375f789a7a37820c8375dcb",
+  "cargo_lock_sha256": "499a3a0d8ed4c41ea9b86180975d96bb129d977ff496e253d161c13ee63d93be",
   "cargo_locks": [
     {
       "path": "Cargo.lock",
-      "sha256": "e5fac819fa6f12e985bdfe3bb41ac45e572973fe2375f789a7a37820c8375dcb"
+      "sha256": "499a3a0d8ed4c41ea9b86180975d96bb129d977ff496e253d161c13ee63d93be"
     },
     {
       "path": "example/Cargo.lock",
-      "sha256": "faaf089ce58270a60466b9b38301d7982d4cdba1c881bb82a9ab803f4d43a52d"
+      "sha256": "2adcfc4716d4d83211e667dfae3028de45712415a94d4ff4a0c8b7f279cd883a"
     }
   ],
   "packages": [

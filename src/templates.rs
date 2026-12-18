@@ -1,5 +1,6 @@
 //! Small working applications for the template gallery; no external runtimes required.
-use crate::model::{Page, block_visible};
+use crate::app_data::{ValueKind, Variable};
+use crate::model::{Inlet, Outlet, Page, Project, block_visible};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Template {
@@ -59,6 +60,26 @@ pub const CATALOG: &[Template] = &[
         description: "Enter kilometres and convert them to miles with a math block and a formatted result.",
         category: "Numbers",
     },
+    Template {
+        title: "Task planner",
+        description: "Add, edit, complete and filter tasks. Records survive restarts in a separate local data store.",
+        category: "Saved data",
+    },
+    Template {
+        title: "Remembered greeting",
+        description: "Save a name in a typed variable and restore the greeting when the application starts again.",
+        category: "Saved data",
+    },
+    Template {
+        title: "Price and quantity",
+        description: "Supply separate A and B inputs, then press Calculate to multiply their current values.",
+        category: "Forms",
+    },
+    Template {
+        title: "Number branches",
+        description: "Route positive and non-positive numbers through Yes and No, with a separate branch for invalid input.",
+        category: "Logic",
+    },
 ];
 
 const RUSSIAN: &[Template] = &[
@@ -111,6 +132,26 @@ const RUSSIAN: &[Template] = &[
         title: "Конвертер расстояний",
         description: "Введите километры и получите мили через математический блок и форматирование текста.",
         category: "Числа",
+    },
+    Template {
+        title: "Список дел",
+        description: "Добавляйте, изменяйте, отмечайте и фильтруйте задачи. Записи сохраняются между запусками отдельно от проекта.",
+        category: "Сохранённые данные",
+    },
+    Template {
+        title: "Приветствие с памятью",
+        description: "Сохраните имя в переменной и восстановите приветствие после перезапуска приложения.",
+        category: "Сохранённые данные",
+    },
+    Template {
+        title: "Цена и количество",
+        description: "Передайте значения на входы A и B, затем нажмите «Рассчитать», чтобы перемножить их.",
+        category: "Формы",
+    },
+    Template {
+        title: "Числовые условия",
+        description: "Разделите положительные и остальные числа по веткам «Да» и «Нет». Некорректный ввод идёт в отдельную ветку ошибки.",
+        category: "Логика",
     },
 ];
 
@@ -436,7 +477,7 @@ pub fn create(index: usize, language: &str) -> Page {
                 words("Waiting for #keep…", "Ожидается #keep…"),
             );
         }
-        _ => {
+        9 => {
             heading(
                 &mut page,
                 item.title,
@@ -461,6 +502,132 @@ pub fn create(index: usize, language: &str) -> Page {
                 words("Miles: —", "Мили: —"),
             );
         }
+        10 => {
+            heading(
+                &mut page,
+                item.title,
+                words(
+                    "Add a task, edit its text, mark it complete and try the filters. Changes are saved automatically.",
+                    "Добавьте задачу, измените текст, отметьте выполнение и попробуйте фильтры. Изменения сохраняются автоматически.",
+                ),
+            );
+            let records = node(&mut page, 28, words("My tasks", "Мои задачи"));
+            page.nodes[records].config.variable = "tasks".into();
+            page.nodes[records].config.max_items = 500;
+            page.nodes[records].layout.height = 320;
+            let status = node(
+                &mut page,
+                3,
+                words("Task list is ready", "Список задач готов"),
+            );
+            let output = node(&mut page, 2, words("Loading tasks…", "Загружаются задачи…"));
+            chain(&mut page, &[records, status, output]);
+            let error = node(&mut page, 2, "");
+            page.connect_ports(records, Outlet::Error, error, Inlet::Value)
+                .unwrap();
+        }
+        11 => {
+            heading(
+                &mut page,
+                item.title,
+                words(
+                    "Enter a name and press Enter. Reopen the application to see the saved greeting.",
+                    "Введите имя и нажмите Enter. Перезапустите приложение: сохранённое приветствие появится снова.",
+                ),
+            );
+            let input = node(&mut page, 9, words("Your name", "Ваше имя"));
+            let write = node(&mut page, 25, words("Save name", "Сохранить имя"));
+            page.nodes[write].config.variable = "name".into();
+            let read = node(&mut page, 24, words("Read saved name", "Прочитать имя"));
+            page.nodes[read].config.variable = "name".into();
+            chain(&mut page, &[input, write]);
+            let format = node(&mut page, 13, words("Hello, {value}!", "Привет, {value}!"));
+            let output = node(&mut page, 2, "");
+            chain(&mut page, &[read, format, output]);
+            page.connect(write, format).unwrap();
+            let error = node(&mut page, 2, "");
+            page.connect_ports(write, Outlet::Error, error, Inlet::Value)
+                .unwrap();
+        }
+        12 => {
+            heading(
+                &mut page,
+                item.title,
+                words(
+                    "Choose a price and a quantity, then press Calculate. Values are latched separately at A and B.",
+                    "Выберите цену и количество, затем нажмите «Рассчитать». Входы A и B хранят свои последние значения.",
+                ),
+            );
+            let price = node(&mut page, 18, words("Price", "Цена"));
+            page.nodes[price].config.number = 10.0;
+            page.nodes[price].config.step = 0.5;
+            let quantity = node(&mut page, 18, words("Quantity", "Количество"));
+            page.nodes[quantity].config.minimum = 1.0;
+            page.nodes[quantity].config.number = 2.0;
+            let run = node(&mut page, 1, words("Calculate", "Рассчитать"));
+            let calculate = node(
+                &mut page,
+                27,
+                words("Price × quantity", "Цена × количество"),
+            );
+            page.nodes[calculate].config.operation = "multiply".into();
+            page.connect_ports(price, Outlet::Value, calculate, Inlet::A)
+                .unwrap();
+            page.connect_ports(quantity, Outlet::Value, calculate, Inlet::B)
+                .unwrap();
+            page.connect_ports(run, Outlet::Value, calculate, Inlet::Run)
+                .unwrap();
+            formatted_output(
+                &mut page,
+                calculate,
+                words("Total: {value}", "Итого: {value}"),
+                words("Press Calculate", "Нажмите «Рассчитать»"),
+            );
+            let error = node(&mut page, 2, "");
+            page.connect_ports(calculate, Outlet::Error, error, Inlet::Value)
+                .unwrap();
+        }
+        _ => {
+            heading(
+                &mut page,
+                item.title,
+                words(
+                    "Enter a number and press Enter. Try a positive number, zero, a negative number and invalid text.",
+                    "Введите число и нажмите Enter. Попробуйте положительное число, ноль, отрицательное число и текст.",
+                ),
+            );
+            let input = node(&mut page, 9, words("Enter a number", "Введите число"));
+            let branch = node(&mut page, 26, words("Above zero", "Больше нуля"));
+            page.nodes[branch].config.operation = "greater".into();
+            page.nodes[branch].config.number = 0.0;
+            page.connect(input, branch).unwrap();
+            let yes = node(
+                &mut page,
+                13,
+                words("Positive: {value}", "Положительное: {value}"),
+            );
+            let no = node(
+                &mut page,
+                13,
+                words(
+                    "Zero or negative: {value}",
+                    "Ноль или отрицательное: {value}",
+                ),
+            );
+            let output = node(
+                &mut page,
+                2,
+                words("Waiting for a number…", "Ожидается число…"),
+            );
+            page.connect_ports(branch, Outlet::Yes, yes, Inlet::Value)
+                .unwrap();
+            page.connect_ports(branch, Outlet::No, no, Inlet::Value)
+                .unwrap();
+            page.connect(yes, output).unwrap();
+            page.connect(no, output).unwrap();
+            page.connect_ports(branch, Outlet::Error, output, Inlet::Value)
+                .unwrap();
+        }
     }
     // Coordinates remain meaningful if a user later switches from flow to fixed layout.
     let mut top = 24;
@@ -475,6 +642,53 @@ pub fn create(index: usize, language: &str) -> Page {
     page
 }
 
+/// Add only the data definitions a template needs; a newly added workflow gets
+/// independent variables even if another instance of the template already exists.
+pub fn attach_variables(index: usize, project: &mut Project, page: &mut Page) {
+    let variables = match index {
+        10 => vec![Variable {
+            name: "tasks".into(),
+            kind: ValueKind::List,
+            initial: serde_json::json!([]),
+            persistent: true,
+        }],
+        11 => vec![Variable {
+            name: "name".into(),
+            kind: ValueKind::Text,
+            initial: serde_json::json!(if project.language == "ru" {
+                "друг"
+            } else {
+                "friend"
+            }),
+            persistent: true,
+        }],
+        _ => vec![],
+    };
+    for mut variable in variables {
+        let original = variable.name.clone();
+        let mut suffix = 2;
+        while project.variables.iter().any(|v| v.name == variable.name) {
+            variable.name = format!("{original}_{suffix}");
+            suffix += 1;
+        }
+        for node in &mut page.nodes {
+            if matches!(node.kind, 24 | 25 | 28) && node.config.variable == original {
+                node.config.variable = variable.name.clone();
+            }
+        }
+        project.variables.push(variable);
+    }
+}
+
+pub fn create_project(index: usize, language: &str) -> Project {
+    let mut project = Project::new_in(1, false, language);
+    let mut page = create(index, language);
+    attach_variables(index, &mut project, &mut page);
+    project.name = page.name.clone();
+    project.pages = vec![page];
+    project
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -486,8 +700,7 @@ mod tests {
         assert_eq!(CATALOG.len(), RUSSIAN.len());
         for language in ["en", "ru"] {
             for index in 0..CATALOG.len() {
-                let mut project = Project::new_in(1, false, language);
-                project.pages = vec![create(index, language)];
+                let project = create_project(index, language);
                 let encoded = serde_json::to_string(&project).unwrap();
                 assert_eq!(
                     Project::parse(&encoded).unwrap(),

@@ -1,6 +1,7 @@
 //! Pure editor operations. These never execute a block or change application data.
 use crate::model::{
-    BLOCKS, Page, Project, block_source, block_target, block_visible, configuration_error,
+    BLOCKS, Connection, Inlet, Page, Project, block_inlets, block_outlets, block_source,
+    block_target, block_visible, configuration_error, variable_reference_error,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -44,14 +45,15 @@ fn text<'a>(english: &'a str, russian: &'a str) -> &'a str {
 }
 
 fn event_source(kind: usize) -> bool {
-    matches!(kind, 0 | 1 | 5 | 6 | 7 | 9 | 18 | 19 | 21)
+    matches!(kind, 0 | 1 | 5 | 6 | 7 | 9 | 18 | 19 | 21 | 24 | 28)
 }
 
 fn degrees(page: &Page) -> (Vec<usize>, Vec<usize>, Vec<Vec<usize>>) {
     let mut incoming = vec![0; page.nodes.len()];
     let mut outgoing = vec![0; page.nodes.len()];
     let mut children = vec![Vec::new(); page.nodes.len()];
-    for &(from, to) in &page.links {
+    for link in &page.links {
+        let (from, to) = (link.from, link.to);
         if from < page.nodes.len() && to < page.nodes.len() {
             incoming[to] += 1;
             outgoing[from] += 1;
@@ -91,12 +93,13 @@ fn topological(page: &Page) -> Result<(Vec<usize>, Vec<Vec<usize>>), String> {
     let mut seen = BTreeSet::new();
     let mut incoming = vec![0usize; page.nodes.len()];
     let mut children = vec![Vec::new(); page.nodes.len()];
-    for &(from, to) in &page.links {
+    for link in &page.links {
+        let (from, to) = (link.from, link.to);
         if from >= page.nodes.len()
             || to >= page.nodes.len()
-            || !block_source(page.nodes[from].kind)
-            || !block_target(page.nodes[to].kind)
-            || !seen.insert((from, to))
+            || !block_outlets(page.nodes[from].kind).contains(&link.outlet)
+            || !block_inlets(page.nodes[to].kind).contains(&link.inlet)
+            || !seen.insert(*link)
         {
             return Err(text(
                 "A connection is invalid. Repair it before arranging or copying this graph.",
@@ -138,6 +141,17 @@ fn topological(page: &Page) -> Result<(Vec<usize>, Vec<Vec<usize>>), String> {
 /// Actionable static checks. Static labels and deliberately filtered branches are valid.
 pub fn inspect(project: &Project) -> Vec<Issue> {
     let mut issues = Vec::new();
+    if let Err(error) = crate::app_data::validate_definitions(&project.variables)
+        .and_then(|_| crate::app_data::validate_data_id(&project.data_id))
+    {
+        issues.push(Issue {
+            severity: Severity::Error,
+            page: 0,
+            node: None,
+            code: "invalid_application_data",
+            message: error,
+        });
+    }
     if project.pages.is_empty() {
         issues.push(Issue {
             severity: Severity::Error,
@@ -186,7 +200,9 @@ pub fn inspect(project: &Project) -> Vec<Issue> {
                 );
                 continue;
             }
-            if let Some(error) = configuration_error(node) {
+            if let Some(error) = configuration_error(node)
+                .or_else(|| variable_reference_error(node, &project.variables))
+            {
                 add(
                     Severity::Error,
                     Some(index),
@@ -205,7 +221,7 @@ pub fn inspect(project: &Project) -> Vec<Issue> {
                     ),
                 );
             }
-            if event_source(node.kind) && entry.outgoing == 0 {
+            if event_source(node.kind) && node.kind != 28 && entry.outgoing == 0 {
                 add(
                     Severity::Warning,
                     Some(index),
@@ -215,7 +231,10 @@ pub fn inspect(project: &Project) -> Vec<Issue> {
                         "Событие никуда не подключено. Соедините его с блоком, использующим значение.",
                     ),
                 );
-            } else if block_target(node.kind) && node.kind != 2 && entry.incoming == 0 {
+            } else if block_target(node.kind)
+                && !matches!(node.kind, 2 | 24 | 28)
+                && entry.incoming == 0
+            {
                 add(
                     Severity::Warning,
                     Some(index),
@@ -235,7 +254,11 @@ pub fn inspect(project: &Project) -> Vec<Issue> {
                         "До блока не доходит ни один источник событий. Подключите ветку к событию или вводу.",
                     ),
                 );
-            } else if block_target(node.kind) && block_source(node.kind) && entry.outgoing == 0 {
+            } else if node.kind != 28
+                && block_target(node.kind)
+                && block_source(node.kind)
+                && entry.outgoing == 0
+            {
                 add(
                     Severity::Warning,
                     Some(index),
@@ -245,6 +268,36 @@ pub fn inspect(project: &Project) -> Vec<Issue> {
                         "Результат блока не используется. Подключите выход, чтобы увидеть или обработать значение.",
                     ),
                 );
+            }
+            if node.kind == 27 {
+                for inlet in [Inlet::A, Inlet::B, Inlet::Run] {
+                    if !page
+                        .links
+                        .iter()
+                        .any(|link| link.to == index && link.inlet == inlet)
+                    {
+                        let message = match inlet {
+                            Inlet::A => text(
+                                "Connect a numeric source to Calculate input A.",
+                                "Подключите источник числа ко входу A блока вычисления.",
+                            ),
+                            Inlet::B => text(
+                                "Connect a numeric source to Calculate input B.",
+                                "Подключите источник числа ко входу B блока вычисления.",
+                            ),
+                            _ => text(
+                                "Connect a button or event to Calculate input Run.",
+                                "Подключите кнопку или событие ко входу запуска блока вычисления.",
+                            ),
+                        };
+                        add(
+                            Severity::Warning,
+                            Some(index),
+                            "missing_calculate_input",
+                            message,
+                        );
+                    }
+                }
             }
             if matches!(node.kind, 10 | 11) {
                 if node.code.trim().is_empty() {
@@ -344,7 +397,7 @@ pub fn search(project: &Project, query: &str) -> Vec<SearchHit> {
         for (node_index, node) in page.nodes.iter().enumerate() {
             let kind = BLOCKS.get(node.kind).copied().unwrap_or("");
             let haystack = format!(
-                "#{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
+                "#{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
                 node_index + 1,
                 node.text,
                 node.group,
@@ -353,6 +406,7 @@ pub fn search(project: &Project, query: &str) -> Vec<SearchHit> {
                 crate::i18n::in_language("ru", kind),
                 node.config.operation,
                 node.config.options.join("\n"),
+                node.config.variable,
             );
             if matches(&haystack) {
                 hits.push(SearchHit {
@@ -487,9 +541,12 @@ pub fn copy_selection(page: &Page, node: usize) -> Page {
             fragment.nodes.push(candidate.clone());
         }
     }
-    for &(from, to) in &page.links {
+    for link in &page.links {
+        let (from, to) = (link.from, link.to);
         if let (Some(Some(from)), Some(Some(to))) = (mapping.get(from), mapping.get(to)) {
-            fragment.links.push((*from, *to));
+            fragment
+                .links
+                .push(Connection::ports(*from, link.outlet, *to, link.inlet));
         }
     }
     fragment
@@ -587,8 +644,9 @@ pub fn paste(page: &mut Page, fragment: &Page) -> Result<Vec<usize>, String> {
         }
         page.nodes.push(node);
     }
-    page.links
-        .extend(fragment.links.iter().map(|&(a, b)| (start + a, start + b)));
+    page.links.extend(fragment.links.iter().map(|link| {
+        Connection::ports(start + link.from, link.outlet, start + link.to, link.inlet)
+    }));
     Ok((start..page.nodes.len()).collect())
 }
 
@@ -693,7 +751,7 @@ mod tests {
                 .all(|node| (0.0..=3800.0).contains(&node.x) && (0.0..=2900.0).contains(&node.y))
         );
         assert!(page.nodes[16].y > page.nodes[0].y);
-        page.links.push((39, 1));
+        page.links.push(Connection::new(39, 1));
         let cycle = page.clone();
         assert!(auto_arrange(&mut page).is_err());
         assert_eq!(page, cycle);
@@ -744,16 +802,19 @@ mod tests {
         }
         let fragment = copy_selection(&page, 2);
         assert_eq!(fragment.nodes.len(), 2);
-        assert_eq!(fragment.links, [(0, 1)]);
+        assert_eq!(fragment.links, [Connection::new(0, 1)]);
         assert_eq!(paste(&mut page, &fragment).unwrap(), [4, 5]);
         assert_eq!(paste(&mut page, &fragment).unwrap(), [6, 7]);
-        assert_eq!(page.links[3..], [(4, 5), (6, 7)]);
+        assert_eq!(
+            page.links[3..],
+            [Connection::new(4, 5), Connection::new(6, 7)]
+        );
         assert_ne!(page.nodes[1].group, page.nodes[4].group);
         assert_ne!(page.nodes[4].group, page.nodes[6].group);
         assert_eq!(page.nodes[4].group, page.nodes[5].group);
         assert_ne!(page.nodes[4].x, page.nodes[6].x);
         page.remove(1);
-        assert_eq!(page.links, [(3, 4), (5, 6)]);
+        assert_eq!(page.links, [Connection::new(3, 4), Connection::new(5, 6)]);
     }
 
     #[test]
@@ -761,7 +822,7 @@ mod tests {
         let mut page = Page::default();
         page.add(1, 0.0, 0.0, "Run");
         let mut fragment = copy_selection(&page, 0);
-        fragment.links.push((0, 999));
+        fragment.links.push(Connection::new(0, 999));
         let original = page.clone();
         assert!(paste(&mut page, &fragment).is_err());
         assert_eq!(page, original);
@@ -817,6 +878,85 @@ mod tests {
             !inspect(&project)
                 .iter()
                 .any(|issue| issue.code == "shared_position")
+        );
+    }
+}
+
+#[cfg(test)]
+mod named_port_tests {
+    use super::*;
+    use crate::model::Outlet;
+
+    #[test]
+    fn copying_remapping_and_arranging_keep_named_ports_and_variable_bindings() {
+        let mut page = Page::default();
+        for kind in [9, 27, 2, 24] {
+            page.add(kind, 0., 0., "value");
+        }
+        for node in &mut page.nodes {
+            node.group = "component".into();
+        }
+        page.nodes[3].config.variable = "quantity".into();
+        page.connect_ports(0, Outlet::Value, 1, Inlet::A).unwrap();
+        page.connect_ports(0, Outlet::Value, 1, Inlet::B).unwrap();
+        page.connect_ports(3, Outlet::Value, 1, Inlet::Run).unwrap();
+        page.connect_ports(1, Outlet::Error, 2, Inlet::Value)
+            .unwrap();
+        let fragment = copy_selection(&page, 0);
+        assert_eq!(fragment.links, page.links);
+        let inserted = paste(&mut page, &fragment).unwrap();
+        assert_eq!(inserted, [4, 5, 6, 7]);
+        assert_eq!(page.nodes[7].config.variable, "quantity");
+        assert!(
+            page.links
+                .contains(&Connection::ports(4, Outlet::Value, 5, Inlet::A))
+        );
+        assert!(
+            page.links
+                .contains(&Connection::ports(4, Outlet::Value, 5, Inlet::B))
+        );
+        assert!(
+            page.links
+                .contains(&Connection::ports(5, Outlet::Error, 6, Inlet::Value))
+        );
+        let links = page.links.clone();
+        auto_arrange(&mut page).unwrap();
+        assert_eq!(links, page.links);
+        page.remove(0);
+        assert!(
+            page.links
+                .contains(&Connection::ports(4, Outlet::Error, 5, Inlet::Value))
+        );
+    }
+
+    #[test]
+    fn inspector_checks_variable_bindings_and_each_calculate_port() {
+        let mut project = Project::new_in(1, false, "en");
+        let read = project.pages[0].add(24, 0., 0., "Read");
+        project.pages[0].nodes[read].config.variable = "amount".into();
+        let calc = project.pages[0].add(27, 240., 0., "Calculate");
+        project.pages[0]
+            .connect_ports(read, Outlet::Value, calc, Inlet::A)
+            .unwrap();
+        let problems = inspect(&project);
+        assert!(
+            problems
+                .iter()
+                .any(|issue| issue.node == Some(read) && issue.code == "invalid_configuration")
+        );
+        assert_eq!(
+            problems
+                .iter()
+                .filter(|issue| issue.node == Some(calc) && issue.code == "missing_calculate_input")
+                .count(),
+            2
+        );
+        assert_eq!(
+            search(&project, "amount"),
+            [SearchHit {
+                page: 0,
+                node: Some(read)
+            }]
         );
     }
 }

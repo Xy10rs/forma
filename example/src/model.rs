@@ -16,12 +16,108 @@ pub struct Project {
     pub name: String,
     pub kind: usize,
     pub pages: Vec<Page>,
+    #[serde(default)]
+    pub variables: Vec<crate::app_data::Variable>,
+    #[serde(default)]
+    pub data_id: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Outlet {
+    #[default]
+    Value,
+    Yes,
+    No,
+    Error,
+}
+impl Outlet {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Value => "Value",
+            Self::Yes => "Yes",
+            Self::No => "No",
+            Self::Error => "Error",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Inlet {
+    #[default]
+    Value,
+    A,
+    B,
+    Run,
+}
+impl Inlet {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Value => "Value",
+            Self::A => "A",
+            Self::B => "B",
+            Self::Run => "Run",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Connection {
+    pub from: usize,
+    pub to: usize,
+    pub outlet: Outlet,
+    pub inlet: Inlet,
+}
+impl Connection {
+    pub const fn new(from: usize, to: usize) -> Self {
+        Self::ports(from, Outlet::Value, to, Inlet::Value)
+    }
+    pub const fn ports(from: usize, outlet: Outlet, to: usize, inlet: Inlet) -> Self {
+        Self {
+            from,
+            to,
+            outlet,
+            inlet,
+        }
+    }
+}
+impl From<(usize, usize)> for Connection {
+    fn from((from, to): (usize, usize)) -> Self {
+        Self::new(from, to)
+    }
+}
+impl<'de> Deserialize<'de> for Connection {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Representation {
+            Legacy((usize, usize)),
+            Named {
+                from: usize,
+                to: usize,
+                #[serde(default)]
+                outlet: Outlet,
+                #[serde(default)]
+                inlet: Inlet,
+            },
+        }
+        Ok(match Representation::deserialize(deserializer)? {
+            Representation::Legacy((from, to)) => Self::new(from, to),
+            Representation::Named {
+                from,
+                to,
+                outlet,
+                inlet,
+            } => Self::ports(from, outlet, to, inlet),
+        })
+    }
 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Default)]
 pub struct Page {
     pub name: String,
     pub nodes: Vec<Node>,
-    pub links: Vec<(usize, usize)>,
+    pub links: Vec<Connection>,
     /// 0 keeps explicit positions; 1 and 2 arrange widgets in a resizable box.
     #[serde(default)]
     pub layout_mode: usize,
@@ -45,6 +141,7 @@ pub struct Node {
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 #[serde(default)]
 pub struct BlockConfig {
+    pub variable: String,
     pub operation: String,
     pub number: f64,
     pub minimum: f64,
@@ -57,6 +154,7 @@ pub struct BlockConfig {
 impl Default for BlockConfig {
     fn default() -> Self {
         Self {
+            variable: String::new(),
             operation: "trim".into(),
             number: 1.,
             minimum: 0.,
@@ -74,6 +172,8 @@ impl BlockConfig {
             operation: match kind {
                 14 => "add",
                 15 => "contains",
+                26 => "equals",
+                27 => "multiply",
                 _ => "trim",
             }
             .into(),
@@ -85,6 +185,9 @@ impl BlockConfig {
 /// Shared by file validation and the editor's live problem inspector.
 pub fn configuration_error(node: &Node) -> Option<&'static str> {
     let config = &node.config;
+    if config.variable.len() > 64 {
+        return Some("The variable name is too long.");
+    }
     if ![config.number, config.minimum, config.maximum, config.step]
         .iter()
         .all(|value| value.is_finite())
@@ -144,6 +247,48 @@ pub fn configuration_error(node: &Node) -> Option<&'static str> {
     if node.kind == 22 && !node.text.is_empty() && !node.text.starts_with('/') {
         return Some("A JSON Pointer must be empty or start with a slash.");
     }
+    if node.kind == 26
+        && ![
+            "equals",
+            "not_equals",
+            "contains",
+            "not_contains",
+            "greater",
+            "less",
+            "is_empty",
+            "is_not_empty",
+        ]
+        .contains(&config.operation.as_str())
+    {
+        return Some("Unknown branch operation.");
+    }
+    if node.kind == 27
+        && !["add", "subtract", "multiply", "divide"].contains(&config.operation.as_str())
+    {
+        return Some("Unknown calculation operation.");
+    }
+    None
+}
+
+pub fn variable_reference_error(
+    node: &Node,
+    variables: &[crate::app_data::Variable],
+) -> Option<&'static str> {
+    if !matches!(node.kind, 24 | 25 | 28) {
+        return None;
+    }
+    let Some(variable) = variables
+        .iter()
+        .find(|variable| variable.name == node.config.variable)
+    else {
+        return Some("Choose an existing application variable for this block.");
+    };
+    if node.kind == 28 && variable.kind != crate::app_data::ValueKind::List {
+        return Some("A record list needs a List variable.");
+    }
+    if node.kind == 28 && crate::app_data::decode_records(&variable.initial).is_err() {
+        return Some("The List variable must start with valid records or an empty array.");
+    }
     None
 }
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
@@ -201,7 +346,7 @@ pub fn valid_color(value: &str) -> bool {
 pub const PYTHON_CODE: &str = "import sys\nvalue = sys.stdin.read()\nprint(value.upper())\n";
 pub const RUST_CODE: &str = "use std::io::{self, Read};\nfn main() {\n    let mut value = String::new();\n    io::stdin().read_to_string(&mut value).unwrap();\n    println!(\"{}\", value.to_uppercase());\n}\n";
 pub const TYPES: [&str; 4] = ["Оболочка", "Приложение", "Виджет", "Расширение"];
-pub const BLOCKS: [&str; 24] = [
+pub const BLOCKS: [&str; 29] = [
     "При открытии",
     "Кнопка",
     "Текст",
@@ -226,8 +371,13 @@ pub const BLOCKS: [&str; 24] = [
     "Multiline input",
     "JSON field",
     "List",
+    "Read variable",
+    "Write variable",
+    "Branch",
+    "Calculate",
+    "Record list",
 ];
-pub const DEFAULT: [&str; 24] = [
+pub const DEFAULT: [&str; 29] = [
     "Старт",
     "Нажать",
     "Привет!",
@@ -252,18 +402,53 @@ pub const DEFAULT: [&str; 24] = [
     "Enter text",
     "/name",
     "Items",
+    "Read variable",
+    "Write variable",
+    "hello",
+    "Calculate",
+    "Tasks",
 ];
 pub fn block_source(kind: usize) -> bool {
-    matches!(kind, 0 | 1 | 3..=7 | 9..=19 | 21 | 22)
+    !block_outlets(kind).is_empty()
 }
 pub fn block_target(kind: usize) -> bool {
-    matches!(kind, 2..=4 | 8 | 10..=17 | 20 | 22 | 23)
+    !block_inlets(kind).is_empty()
 }
 pub fn block_visible(kind: usize) -> bool {
-    matches!(kind, 1 | 2 | 7..=9 | 18..=21 | 23)
+    matches!(kind, 1 | 2 | 7..=9 | 18..=21 | 23 | 28)
 }
+
+pub fn block_outlets(kind: usize) -> &'static [Outlet] {
+    match kind {
+        26 => &[Outlet::Yes, Outlet::No, Outlet::Error],
+        3 | 4 | 10..=17 | 22 | 24 | 25 | 27 | 28 => &[Outlet::Value, Outlet::Error],
+        0 | 1 | 5..=7 | 9 | 18 | 19 | 21 => &[Outlet::Value],
+        _ => &[],
+    }
+}
+
+pub fn block_inlets(kind: usize) -> &'static [Inlet] {
+    match kind {
+        27 => &[Inlet::A, Inlet::B, Inlet::Run],
+        2..=4 | 8 | 10..=17 | 20 | 22..=26 | 28 => &[Inlet::Value],
+        _ => &[],
+    }
+}
+
+pub fn default_outlet(kind: usize) -> Outlet {
+    if kind == 26 {
+        Outlet::Yes
+    } else {
+        Outlet::Value
+    }
+}
+
+pub fn default_inlet(kind: usize) -> Inlet {
+    if kind == 27 { Inlet::Run } else { Inlet::Value }
+}
+
 pub fn block_icon(kind: usize) -> &'static str {
-    const ICONS: [&str; 24] = [
+    const ICONS: [&str; 29] = [
         "media-playback-start-symbolic",
         "input-mouse-symbolic",
         "format-text-bold-symbolic",
@@ -288,6 +473,11 @@ pub fn block_icon(kind: usize) -> &'static str {
         "text-x-generic-symbolic",
         "folder-open-symbolic",
         "view-list-symbolic",
+        "document-open-symbolic",
+        "document-save-symbolic",
+        "view-list-tree-symbolic",
+        "accessories-calculator-symbolic",
+        "view-list-symbolic",
     ];
     ICONS
         .get(kind)
@@ -295,7 +485,7 @@ pub fn block_icon(kind: usize) -> &'static str {
         .unwrap_or("application-x-executable-symbolic")
 }
 pub fn block_help(kind: usize) -> &'static str {
-    const HELP: [&str; 24] = [
+    const HELP: [&str; 29] = [
         "Передаёт значение один раз при открытии окна.",
         "При нажатии передаёт надпись кнопки.",
         "Показывает начальную надпись или последнее полученное значение.",
@@ -320,6 +510,11 @@ pub fn block_help(kind: usize) -> &'static str {
         "Write several lines and press Send to emit the text.",
         "Read a JSON Pointer such as /user/name or /items/0. An empty pointer selects the whole JSON value.",
         "Append incoming values to a visible list. Send clear or press Clear to empty it. Keeps the most recent configured number of items.",
+        "Emit an application variable at startup, when it changes, or when this block receives an event.",
+        "Validate and store an incoming value in the selected application variable, then emit the stored value.",
+        "Send the original value through Yes or No according to the selected condition. Invalid numeric input uses Error.",
+        "Store numbers received at A and B. An event at Run calculates the result; Error receives missing values or failed calculations.",
+        "Add, edit, complete, filter, and remove records stored in a List variable. Incoming text adds a record; changes emit the complete list as JSON.",
     ];
     HELP.get(kind).copied().unwrap_or("")
 }
@@ -329,6 +524,7 @@ pub const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
 #[derive(Default)]
 pub struct GraphState {
     counters: std::collections::BTreeMap<usize, f64>,
+    calculations: std::collections::BTreeMap<usize, [Option<f64>; 2]>,
 }
 #[derive(Debug, PartialEq)]
 pub enum FlowEvent {
@@ -337,6 +533,8 @@ pub enum FlowEvent {
     Filtered(usize),
     Delay(usize, String, u32),
     Error(usize, String),
+    CaughtError(usize, String),
+    Latched(usize, Inlet, String),
 }
 
 fn reserve_event(
@@ -486,6 +684,102 @@ fn transform(
     }
     Ok(Some(result))
 }
+
+fn branch(node: &Node, value: &str) -> Result<Outlet, String> {
+    let yes = match node.config.operation.as_str() {
+        "equals" => value == node.text,
+        "not_equals" => value != node.text,
+        "contains" => value.contains(&node.text),
+        "not_contains" => !value.contains(&node.text),
+        "greater" => signal_number(value)? > node.config.number,
+        "less" => signal_number(value)? < node.config.number,
+        "is_empty" => value.trim().is_empty(),
+        "is_not_empty" => !value.trim().is_empty(),
+        _ => return Err(tr("Unknown branch operation.").into()),
+    };
+    Ok(if yes { Outlet::Yes } else { Outlet::No })
+}
+
+fn calculate(node: &Node, inputs: [Option<f64>; 2]) -> Result<String, String> {
+    let [Some(a), Some(b)] = inputs else {
+        return Err(tr("Calculate needs numbers at A and B before Run.").into());
+    };
+    let result = match node.config.operation.as_str() {
+        "add" => a + b,
+        "subtract" => a - b,
+        "multiply" => a * b,
+        "divide" if b != 0. => a / b,
+        "divide" => return Err(tr("Division by zero is not allowed.").into()),
+        _ => return Err(tr("Unknown calculation operation.").into()),
+    };
+    if !result.is_finite() {
+        return Err(tr("The math result is outside the supported numeric range.").into());
+    }
+    Ok(number_text(result))
+}
+
+/// Deliver data in dependency order. Calculate A/B always arrive before its Run
+/// event in the same dispatch, independent of the order links were authored.
+struct Dispatch {
+    events: Vec<FlowEvent>,
+    pending: std::collections::BTreeMap<(usize, u8, usize), (usize, Inlet, String)>,
+    ranks: Vec<usize>,
+    bytes: usize,
+    order: usize,
+}
+impl Dispatch {
+    fn reserve(&mut self, cost: usize, index: usize) -> bool {
+        reserve_event(&mut self.bytes, cost, index, &mut self.events)
+    }
+    fn emit(&mut self, page: &Page, from: usize, outlet: Outlet, value: &str) -> bool {
+        for link in page
+            .links
+            .iter()
+            .filter(|link| link.from == from && link.outlet == outlet)
+        {
+            if link.to >= page.nodes.len()
+                || !block_inlets(page.nodes[link.to].kind).contains(&link.inlet)
+            {
+                continue;
+            }
+            if !self.reserve(value.len(), link.to) {
+                return false;
+            }
+            self.pending.insert(
+                (
+                    self.ranks[link.to],
+                    u8::from(link.inlet == Inlet::Run),
+                    self.order,
+                ),
+                (link.to, link.inlet, value.into()),
+            );
+            self.order += 1;
+        }
+        true
+    }
+    fn result(&mut self, page: &Page, index: usize, outlet: Outlet, value: String) -> bool {
+        if !self.reserve(value.len(), index) {
+            return false;
+        }
+        self.events.push(FlowEvent::Processed(index, value.clone()));
+        self.emit(page, index, outlet, &value)
+    }
+    fn error(&mut self, page: &Page, index: usize, error: String) -> bool {
+        let error: String = error.chars().take(4000).collect();
+        if !self.reserve(error.len(), index) {
+            return false;
+        }
+        if page.has_outlet_connection(index, Outlet::Error) {
+            self.events
+                .push(FlowEvent::CaughtError(index, error.clone()));
+            self.emit(page, index, Outlet::Error, &error)
+        } else {
+            self.events.push(FlowEvent::Error(index, error));
+            true
+        }
+    }
+}
+
 impl Page {
     pub fn add(&mut self, k: usize, x: f64, y: f64, s: &str) -> usize {
         self.nodes.push(Node {
@@ -513,20 +807,37 @@ impl Page {
     }
     pub fn remove(&mut self, i: usize) {
         self.nodes.remove(i);
-        self.links.retain(|&(a, b)| a != i && b != i);
-        for (a, b) in &mut self.links {
-            *a -= usize::from(*a > i);
-            *b -= usize::from(*b > i)
+        self.links.retain(|link| link.from != i && link.to != i);
+        for link in &mut self.links {
+            link.from -= usize::from(link.from > i);
+            link.to -= usize::from(link.to > i)
         }
     }
     pub fn connect(&mut self, a: usize, b: usize) -> Result<(), String> {
+        let outlet = self
+            .nodes
+            .get(a)
+            .map_or(Outlet::Value, |node| default_outlet(node.kind));
+        let inlet = self
+            .nodes
+            .get(b)
+            .map_or(Inlet::Value, |node| default_inlet(node.kind));
+        self.connect_ports(a, outlet, b, inlet)
+    }
+    pub fn connect_ports(
+        &mut self,
+        a: usize,
+        outlet: Outlet,
+        b: usize,
+        inlet: Inlet,
+    ) -> Result<(), String> {
         if self.links.len() >= 8000 {
             return Err(tr("This graph has reached its connection limit.").into());
         }
         if a >= self.nodes.len()
             || b >= self.nodes.len()
-            || !block_source(self.nodes[a].kind)
-            || !block_target(self.nodes[b].kind)
+            || !block_outlets(self.nodes[a].kind).contains(&outlet)
+            || !block_inlets(self.nodes[b].kind).contains(&inlet)
         {
             return Err(tr(
                 "Соедините источник с текстом, состоянием, условием, кодом или уведомлением",
@@ -536,19 +847,58 @@ impl Page {
         let mut stack = vec![b];
         let mut seen = vec![false; self.nodes.len()];
         while let Some(i) = stack.pop() {
+            if i >= self.nodes.len() {
+                return Err(tr("The graph contains invalid or cyclic connections.").into());
+            }
             if i == a {
                 return Err(tr("Циклическая связь заблокирована").into());
             }
             if !seen[i] {
                 seen[i] = true;
-                stack.extend(self.links.iter().filter(|e| e.0 == i).map(|e| e.1))
+                stack.extend(self.links.iter().filter(|e| e.from == i).map(|e| e.to))
             }
         }
-        if self.links.contains(&(a, b)) {
+        let connection = Connection::ports(a, outlet, b, inlet);
+        if self.links.contains(&connection) {
             return Err(tr("Связь уже существует").into());
         }
-        self.links.push((a, b));
+        self.links.push(connection);
         Ok(())
+    }
+    pub fn has_outlet_connection(&self, from: usize, outlet: Outlet) -> bool {
+        self.links
+            .iter()
+            .any(|link| link.from == from && link.outlet == outlet)
+    }
+
+    fn dependency_ranks(&self) -> Option<Vec<usize>> {
+        let mut incoming = vec![0usize; self.nodes.len()];
+        let mut children = vec![Vec::new(); self.nodes.len()];
+        for link in &self.links {
+            if link.from >= self.nodes.len() || link.to >= self.nodes.len() {
+                return None;
+            }
+            incoming[link.to] += 1;
+            children[link.from].push(link.to);
+        }
+        let mut ready: std::collections::VecDeque<_> = incoming
+            .iter()
+            .enumerate()
+            .filter_map(|(index, &count)| (count == 0).then_some(index))
+            .collect();
+        let mut ranks = vec![0usize; self.nodes.len()];
+        let mut visited = 0;
+        while let Some(index) = ready.pop_front() {
+            visited += 1;
+            for &next in &children[index] {
+                ranks[next] = ranks[next].max(ranks[index] + 1);
+                incoming[next] -= 1;
+                if incoming[next] == 0 {
+                    ready.push_back(next);
+                }
+            }
+        }
+        (visited == self.nodes.len()).then_some(ranks)
     }
     pub fn drag(&mut self, i: usize, dx: f64, dy: f64) {
         let g = self.nodes[i].group.clone();
@@ -573,9 +923,18 @@ impl Page {
     /// Process one event without executing code or waiting. Deferred work returns
     /// an explicit event so the UI remains responsive and callers can apply limits.
     pub fn dispatch(&self, from: usize, value: String, state: &mut GraphState) -> Vec<FlowEvent> {
-        let mut out = vec![];
+        self.dispatch_from(from, Outlet::Value, value, state)
+    }
+
+    pub fn dispatch_from(
+        &self,
+        from: usize,
+        outlet: Outlet,
+        value: String,
+        state: &mut GraphState,
+    ) -> Vec<FlowEvent> {
         if from >= self.nodes.len() {
-            return out;
+            return Vec::new();
         }
         if value.len() > MAX_SIGNAL_BYTES {
             return vec![FlowEvent::Error(
@@ -583,65 +942,106 @@ impl Page {
                 tr("A signal exceeds the 1 MiB limit.").into(),
             )];
         }
-        let mut seen = vec![false; self.nodes.len()];
-        let mut processed = vec![false; self.nodes.len()];
-        let mut event_bytes = value.len();
-        let mut queue = std::collections::VecDeque::from([(from, value)]);
-        while let Some((index, value)) = queue.pop_front() {
-            if seen[index] {
-                continue;
-            }
-            seen[index] = true;
-            for &(_, next) in self.links.iter().filter(|edge| edge.0 == index) {
-                let Some(node) = self.nodes.get(next) else {
-                    continue;
-                };
-                match node.kind {
-                    3 | 4 | 12..=16 | 22 => {
-                        if processed[next] {
-                            continue;
-                        }
-                        processed[next] = true;
-                        match transform(node, next, &value, state) {
-                            Ok(Some(result)) => {
-                                if !reserve_event(
-                                    &mut event_bytes,
-                                    result.len().saturating_mul(2),
-                                    next,
-                                    &mut out,
-                                ) {
-                                    return out;
-                                }
-                                out.push(FlowEvent::Processed(next, result.clone()));
-                                queue.push_back((next, result));
-                            }
-                            Ok(None) => out.push(FlowEvent::Filtered(next)),
-                            Err(error) => {
-                                let error: String = error.chars().take(4000).collect();
-                                if !reserve_event(&mut event_bytes, error.len(), next, &mut out) {
-                                    return out;
-                                }
-                                out.push(FlowEvent::Error(next, error));
-                            }
-                        }
+        let Some(ranks) = self.dependency_ranks() else {
+            return vec![FlowEvent::Error(
+                from,
+                tr("The graph contains invalid or cyclic connections.").into(),
+            )];
+        };
+        let mut dispatch = Dispatch {
+            events: Vec::new(),
+            pending: std::collections::BTreeMap::new(),
+            ranks,
+            bytes: value.len(),
+            order: 0,
+        };
+        if !dispatch.emit(self, from, outlet, &value) {
+            return dispatch.events;
+        }
+        let mut processed = std::collections::BTreeSet::new();
+        while let Some((_, (index, inlet, value))) = dispatch.pending.pop_first() {
+            let node = &self.nodes[index];
+            let proceed = match node.kind {
+                3 | 4 | 12..=16 | 22 => {
+                    if !processed.insert((index, inlet)) {
+                        continue;
                     }
-                    17 => {
-                        if !reserve_event(&mut event_bytes, value.len(), next, &mut out) {
-                            return out;
+                    match transform(node, index, &value, state) {
+                        Ok(Some(result)) => dispatch.result(self, index, Outlet::Value, result),
+                        Ok(None) => {
+                            dispatch.events.push(FlowEvent::Filtered(index));
+                            true
                         }
-                        out.push(FlowEvent::Delay(next, value.clone(), node.config.delay_ms));
+                        Err(error) => dispatch.error(self, index, error),
                     }
-                    2 | 8 | 10 | 11 | 20 | 23 => {
-                        if !reserve_event(&mut event_bytes, value.len(), next, &mut out) {
-                            return out;
-                        }
-                        out.push(FlowEvent::Value(next, value.clone()));
-                    }
-                    _ => {}
                 }
+                26 => {
+                    if !processed.insert((index, inlet)) {
+                        continue;
+                    }
+                    match branch(node, &value) {
+                        Ok(outlet) => dispatch.result(self, index, outlet, value),
+                        Err(error) => dispatch.error(self, index, error),
+                    }
+                }
+                27 => {
+                    if !processed.insert((index, inlet)) {
+                        continue;
+                    }
+                    match inlet {
+                        Inlet::A | Inlet::B => {
+                            let slot = usize::from(inlet == Inlet::B);
+                            match signal_number(&value) {
+                                Ok(number) => {
+                                    state.calculations.entry(index).or_default()[slot] =
+                                        Some(number);
+                                    let rendered = number_text(number);
+                                    if !dispatch.reserve(rendered.len(), index) {
+                                        break;
+                                    }
+                                    dispatch
+                                        .events
+                                        .push(FlowEvent::Latched(index, inlet, rendered));
+                                    true
+                                }
+                                Err(error) => {
+                                    // An invalid edit must not leave an earlier valid operand active.
+                                    state.calculations.entry(index).or_default()[slot] = None;
+                                    dispatch.error(self, index, error)
+                                }
+                            }
+                        }
+                        Inlet::Run => match calculate(
+                            node,
+                            state.calculations.get(&index).copied().unwrap_or_default(),
+                        ) {
+                            Ok(result) => dispatch.result(self, index, Outlet::Value, result),
+                            Err(error) => dispatch.error(self, index, error),
+                        },
+                        Inlet::Value => dispatch.error(
+                            self,
+                            index,
+                            tr("Choose A, B, or Run for a Calculate input.").into(),
+                        ),
+                    }
+                }
+                17 => {
+                    dispatch
+                        .events
+                        .push(FlowEvent::Delay(index, value, node.config.delay_ms));
+                    true
+                }
+                2 | 8 | 10 | 11 | 20 | 23..=25 | 28 => {
+                    dispatch.events.push(FlowEvent::Value(index, value));
+                    true
+                }
+                _ => true,
+            };
+            if !proceed {
+                break;
             }
         }
-        out
+        dispatch.events
     }
 }
 impl Project {
@@ -678,10 +1078,13 @@ impl Project {
                 0 => vec![(0, 1), (2, 3)],
                 1 => vec![(0, 1), (1, 2)],
                 _ => vec![(0, 1)],
-            };
+            }
+            .into_iter()
+            .map(Connection::from)
+            .collect();
         }
         Self {
-            version: 5,
+            version: 6,
             language: language.into(),
             name: in_language(
                 language,
@@ -694,12 +1097,14 @@ impl Project {
             .into(),
             kind,
             pages: vec![p],
+            variables: Vec::new(),
+            data_id: crate::app_data::new_data_id(),
         }
     }
     pub fn parse(data: &str) -> Result<Self, String> {
         let mut p: Self = serde_json::from_str(data)
             .map_err(|e| crate::i18n::format("Ошибка формата проекта • {}", &[&e.to_string()]))?;
-        if !(1..=5).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
+        if !(1..=6).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
             return Err(tr("Неизвестная версия или тип проекта").into());
         }
         if !["en", "ru"].contains(&p.language.as_str()) {
@@ -713,6 +1118,11 @@ impl Project {
                 tr("Project exceeds the supported size (128 scenes, 10,000 blocks)").into(),
             );
         }
+        if p.data_id.is_empty() && p.version <= 5 {
+            p.data_id = crate::app_data::new_data_id();
+        }
+        crate::app_data::validate_data_id(&p.data_id)?;
+        crate::app_data::validate_definitions(&p.variables)?;
         for page in &mut p.pages {
             if page.layout_mode > 2 {
                 return Err(tr("Unknown layout mode.").into());
@@ -766,15 +1176,17 @@ impl Project {
                 {
                     return Err(tr("Некорректные настройки оформления или размер кода").into());
                 }
-                if let Some(error) = configuration_error(node) {
+                if let Some(error) = configuration_error(node)
+                    .or_else(|| variable_reference_error(node, &p.variables))
+                {
                     return Err(tr(error).into());
                 }
             }
-            for (a, b) in std::mem::take(&mut page.links) {
-                page.connect(a, b)?
+            for link in std::mem::take(&mut page.links) {
+                page.connect_ports(link.from, link.outlet, link.to, link.inlet)?
             }
         }
-        p.version = 5;
+        p.version = 6;
         Ok(p)
     }
 }
@@ -803,7 +1215,7 @@ mod tests {
         assert!(g.connect(j, 1).is_err());
         assert!(g.connect(99, 1).is_err());
         g.remove(0);
-        assert_eq!(g.links, [(0, 1), (0, 2)])
+        assert_eq!(g.links, [Connection::new(0, 1), Connection::new(0, 2)])
     }
     #[test]
     fn condition() {
@@ -820,7 +1232,7 @@ mod tests {
     #[test]
     fn invalid() {
         let mut p = Project::new(1, true);
-        p.pages[0].links.push((0, 123));
+        p.pages[0].links.push(Connection::new(0, 123));
         assert!(Project::parse(&serde_json::to_string(&p).unwrap()).is_err());
         assert!(Project::parse("invalid").is_err())
     }
@@ -970,7 +1382,7 @@ mod release_tests {
         old.as_object_mut().unwrap().remove("language");
         old["pages"][0]["nodes"][0]["text"] = "Проект / custom {} text".into();
         let project = Project::parse(&old.to_string()).unwrap();
-        assert_eq!(project.version, 5);
+        assert_eq!(project.version, 6);
         assert_eq!(project.language, "ru");
         assert_eq!(project.pages[0].nodes[0].text, "Проект / custom {} text");
         assert_eq!(
@@ -1205,15 +1617,24 @@ mod workflow_tests {
             }
         }
         let project = Project::parse(&data.to_string()).unwrap();
-        assert_eq!(project.version, 5);
+        assert_eq!(project.version, 6);
         assert_eq!(project.pages[0].layout_mode, 0);
         assert_eq!(project.pages[0].nodes[0].config, BlockConfig::default());
     }
     #[test]
     fn every_new_block_round_trips_and_bad_settings_fail_validation() {
         let mut project = Project::new_in(1, false, "en");
+        project.variables.push(crate::app_data::Variable {
+            name: "tasks".into(),
+            kind: crate::app_data::ValueKind::List,
+            initial: serde_json::json!([]),
+            persistent: true,
+        });
         for kind in 0..BLOCKS.len() {
-            project.pages[0].add(kind, 0., 0., DEFAULT[kind]);
+            let index = project.pages[0].add(kind, 0., 0., DEFAULT[kind]);
+            if matches!(kind, 24 | 25 | 28) {
+                project.pages[0].nodes[index].config.variable = "tasks".into();
+            }
         }
         for mode in 0..3 {
             project.pages[0].layout_mode = mode;
@@ -1244,5 +1665,262 @@ mod workflow_tests {
         assert!(page.connect(1, 0).is_err());
         assert!(block_visible(18) && block_source(18) && !block_target(18));
         assert!(block_visible(23) && block_target(23) && !block_source(23));
+    }
+}
+
+#[cfg(test)]
+mod data_flow_tests {
+    use super::*;
+
+    fn graph(kinds: &[usize]) -> Page {
+        let mut page = Page::default();
+        for &kind in kinds {
+            page.add(kind, 0., 0., DEFAULT[kind]);
+        }
+        page
+    }
+    fn destinations(events: &[FlowEvent]) -> Vec<(usize, String)> {
+        events
+            .iter()
+            .filter_map(|event| match event {
+                FlowEvent::Value(index, value) => Some((*index, value.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn format_five_imports_legacy_links_and_gets_a_stable_saved_data_identity() {
+        let mut old = serde_json::to_value(Project::new_in(1, true, "en")).unwrap();
+        old["version"] = 5.into();
+        old.as_object_mut().unwrap().remove("variables");
+        old.as_object_mut().unwrap().remove("data_id");
+        old["pages"][0]["links"] = serde_json::json!([[0, 1], [1, 2]]);
+        let imported = Project::parse(&old.to_string()).unwrap();
+        assert_eq!(imported.version, 6);
+        assert!(crate::app_data::validate_data_id(&imported.data_id).is_ok());
+        assert_eq!(
+            imported.pages[0].links,
+            [Connection::new(0, 1), Connection::new(1, 2)]
+        );
+        let reread = Project::parse(&serde_json::to_string(&imported).unwrap()).unwrap();
+        assert_eq!(reread, imported);
+        let mut new_data = serde_json::to_value(&reread).unwrap();
+        new_data["data_id"] = "../escape".into();
+        assert!(Project::parse(&new_data.to_string()).is_err());
+        new_data["data_id"] = "".into();
+        assert!(Project::parse(&new_data.to_string()).is_err());
+    }
+
+    #[test]
+    fn branch_uses_distinct_yes_and_no_outputs_without_altering_the_value() {
+        let mut page = graph(&[9, 26, 2, 2]);
+        page.nodes[1].text = "yes".into();
+        page.connect(0, 1).unwrap();
+        page.connect_ports(1, Outlet::Yes, 2, Inlet::Value).unwrap();
+        page.connect_ports(1, Outlet::No, 3, Inlet::Value).unwrap();
+        let mut state = GraphState::default();
+        assert_eq!(
+            destinations(&page.dispatch(0, "yes".into(), &mut state)),
+            [(2, "yes".into())]
+        );
+        assert_eq!(
+            destinations(&page.dispatch(0, "YES".into(), &mut state)),
+            [(3, "YES".into())]
+        );
+        page.nodes[1].config.operation = "is_empty".into();
+        assert_eq!(
+            destinations(&page.dispatch(0, "  \t".into(), &mut state)),
+            [(2, "  \t".into())]
+        );
+        page.nodes[1].config.operation = "greater".into();
+        page.nodes[1].config.number = 10.;
+        assert_eq!(
+            destinations(&page.dispatch(0, "11".into(), &mut state)),
+            [(2, "11".into())]
+        );
+        assert!(matches!(
+            page.dispatch(0, "bad".into(), &mut state).as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+    }
+
+    #[test]
+    fn numeric_errors_follow_error_outlets_without_firing_success_outputs() {
+        let mut page = graph(&[9, 14, 2, 2]);
+        page.connect(0, 1).unwrap();
+        page.connect(1, 2).unwrap();
+        page.connect_ports(1, Outlet::Error, 3, Inlet::Value)
+            .unwrap();
+        let events = page.dispatch(0, "not numeric".into(), &mut GraphState::default());
+        assert!(matches!(events.first(), Some(FlowEvent::CaughtError(1, _))));
+        let delivered = destinations(&events);
+        assert_eq!(delivered.len(), 1);
+        assert_eq!(delivered[0].0, 3);
+        assert!(!delivered[0].1.is_empty());
+        assert!(
+            !events
+                .iter()
+                .any(|event| matches!(event, FlowEvent::Error(..)))
+        );
+        let values = destinations(&page.dispatch_from(
+            1,
+            Outlet::Error,
+            "external failure".into(),
+            &mut GraphState::default(),
+        ));
+        assert_eq!(values, [(3, "external failure".into())]);
+    }
+
+    #[test]
+    fn calculate_latches_distinct_inputs_and_runs_only_on_an_explicit_event() {
+        let mut page = graph(&[9, 9, 1, 27, 2]);
+        page.connect_ports(0, Outlet::Value, 3, Inlet::A).unwrap();
+        page.connect_ports(1, Outlet::Value, 3, Inlet::B).unwrap();
+        page.connect_ports(2, Outlet::Value, 3, Inlet::Run).unwrap();
+        page.connect(3, 4).unwrap();
+        let mut state = GraphState::default();
+        assert!(matches!(
+            page.dispatch(2, "run".into(), &mut state).as_slice(),
+            [FlowEvent::Error(3, _)]
+        ));
+        assert_eq!(
+            page.dispatch(0, "12.5".into(), &mut state),
+            [FlowEvent::Latched(3, Inlet::A, "12.5".into())]
+        );
+        assert_eq!(
+            page.dispatch(1, "4".into(), &mut state),
+            [FlowEvent::Latched(3, Inlet::B, "4".into())]
+        );
+        assert_eq!(
+            destinations(&page.dispatch(2, "run".into(), &mut state)),
+            [(4, "50".into())]
+        );
+        // A failed edit invalidates the previous operand instead of reusing stale data.
+        assert!(matches!(
+            page.dispatch(0, "bad".into(), &mut state).as_slice(),
+            [FlowEvent::Error(3, _)]
+        ));
+        assert!(matches!(
+            page.dispatch(2, "run".into(), &mut state).as_slice(),
+            [FlowEvent::Error(3, _)]
+        ));
+    }
+
+    #[test]
+    fn one_event_can_fill_both_calculate_inputs_and_run_regardless_of_link_order() {
+        let mut page = graph(&[9, 27, 2]);
+        page.connect_ports(0, Outlet::Value, 1, Inlet::Run).unwrap();
+        page.connect_ports(0, Outlet::Value, 1, Inlet::B).unwrap();
+        page.connect_ports(0, Outlet::Value, 1, Inlet::A).unwrap();
+        page.connect(1, 2).unwrap();
+        let mut state = GraphState::default();
+        assert_eq!(
+            destinations(&page.dispatch(0, "7".into(), &mut state)),
+            [(2, "49".into())]
+        );
+        assert!(page.connect_ports(0, Outlet::Value, 1, Inlet::A).is_err());
+        assert!(
+            page.connect_ports(1, Outlet::Value, 0, Inlet::Value)
+                .is_err()
+        );
+        assert!(page.connect_ports(0, Outlet::Yes, 1, Inlet::A).is_err());
+        assert!(
+            page.connect_ports(0, Outlet::Value, 1, Inlet::Value)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn dependent_calculations_see_updated_upstream_values_in_the_same_event() {
+        let mut page = graph(&[9, 27, 27, 2]);
+        for (from, outlet, to, inlet) in [
+            (0, Outlet::Value, 2, Inlet::Run),
+            (0, Outlet::Value, 2, Inlet::B),
+            (0, Outlet::Value, 1, Inlet::Run),
+            (0, Outlet::Value, 1, Inlet::B),
+            (0, Outlet::Value, 1, Inlet::A),
+            (1, Outlet::Value, 2, Inlet::A),
+            (2, Outlet::Value, 3, Inlet::Value),
+        ] {
+            page.connect_ports(from, outlet, to, inlet).unwrap();
+        }
+        let events = page.dispatch(0, "3".into(), &mut GraphState::default());
+        assert_eq!(destinations(&events), [(3, "27".into())]);
+    }
+
+    #[test]
+    fn calculate_rejects_division_by_zero_and_overflow() {
+        let mut page = graph(&[9, 9, 1, 27, 2, 2]);
+        page.connect_ports(0, Outlet::Value, 3, Inlet::A).unwrap();
+        page.connect_ports(1, Outlet::Value, 3, Inlet::B).unwrap();
+        page.connect_ports(2, Outlet::Value, 3, Inlet::Run).unwrap();
+        page.connect(3, 4).unwrap();
+        page.connect_ports(3, Outlet::Error, 5, Inlet::Value)
+            .unwrap();
+        let mut state = GraphState::default();
+        page.nodes[3].config.operation = "divide".into();
+        page.dispatch(0, "3".into(), &mut state);
+        page.dispatch(1, "0".into(), &mut state);
+        let output = destinations(&page.dispatch(2, "run".into(), &mut state));
+        assert_eq!(output.len(), 1);
+        assert_eq!(output[0].0, 5);
+        page.nodes[3].config.operation = "multiply".into();
+        page.dispatch(0, "1e308".into(), &mut state);
+        page.dispatch(1, "10".into(), &mut state);
+        assert_eq!(
+            destinations(&page.dispatch(2, "run".into(), &mut state))[0].0,
+            5
+        );
+    }
+
+    #[test]
+    fn variable_references_and_record_initial_values_are_checked_at_import() {
+        let mut p = Project::new_in(1, false, "en");
+        let i = p.pages[0].add(28, 0., 0., "Tasks");
+        p.pages[0].nodes[i].config.variable = "tasks".into();
+        assert!(Project::parse(&serde_json::to_string(&p).unwrap()).is_err());
+        p.variables.push(crate::app_data::Variable {
+            name: "tasks".into(),
+            kind: crate::app_data::ValueKind::List,
+            initial: serde_json::json!([]),
+            persistent: true,
+        });
+        assert_eq!(
+            Project::parse(&serde_json::to_string(&p).unwrap()).unwrap(),
+            p
+        );
+        p.variables[0].initial = serde_json::json!([{"unexpected":"record"}]);
+        assert!(Project::parse(&serde_json::to_string(&p).unwrap()).is_err());
+        p.variables[0].kind = crate::app_data::ValueKind::Text;
+        p.variables[0].initial = serde_json::json!("text");
+        assert!(Project::parse(&serde_json::to_string(&p).unwrap()).is_err());
+    }
+
+    #[test]
+    fn runtime_data_blocks_emit_requests_and_named_connections_survive_serialization() {
+        let mut p = Project::new_in(1, false, "en");
+        p.variables.push(crate::app_data::Variable {
+            name: "name".into(),
+            kind: crate::app_data::ValueKind::Text,
+            initial: serde_json::json!(""),
+            persistent: true,
+        });
+        let page = &mut p.pages[0];
+        for kind in [9, 25, 2, 2] {
+            page.add(kind, 0., 0., DEFAULT[kind]);
+        }
+        page.nodes[1].config.variable = "name".into();
+        page.connect(0, 1).unwrap();
+        page.connect(1, 2).unwrap();
+        page.connect_ports(1, Outlet::Error, 3, Inlet::Value)
+            .unwrap();
+        assert_eq!(
+            page.dispatch(0, "Ada".into(), &mut GraphState::default()),
+            [FlowEvent::Value(1, "Ada".into())]
+        );
+        let serialized = serde_json::to_string(&p).unwrap();
+        assert!(serialized.contains("\"outlet\":\"error\""));
+        assert_eq!(Project::parse(&serialized).unwrap(), p);
     }
 }

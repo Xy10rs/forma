@@ -977,6 +977,411 @@ const TRANSLATIONS: &[(&str, &str)] = &[
     ("Вариант 1", "Option 1"),
     ("Вариант 2", "Option 2"),
     ("Вариант 3", "Option 3"),
+    // Application data and named connections (1.2).
+    ("Чтение переменной", "Read variable"),
+    ("Запись переменной", "Write variable"),
+    ("Ветвление", "Branch"),
+    ("Вычисление", "Calculate"),
+    ("Список записей", "Record list"),
+    ("Задачи", "Tasks"),
+    ("Число", "Number"),
+    ("Логическое значение", "Boolean"),
+    ("Объект", "Object"),
+    ("Переменные приложения", "Application variables"),
+    ("Переменные", "Variables"),
+    ("Переменная", "Variable"),
+    ("Редактировать", "Edit"),
+    ("Редактировать переменную", "Edit this variable"),
+    (
+        "Удалить определение переменной",
+        "Remove variable definition",
+    ),
+    (
+        "Эта переменная используется блоком. Измените его привязку перед удалением определения.",
+        "This variable is used by a block. Change its binding before removing the definition.",
+    ),
+    ("Добавить переменную", "Add variable"),
+    (
+        "Создать переменную приложения с заданным типом",
+        "Create a typed application variable",
+    ),
+    ("Тип значения", "Value type"),
+    (
+        "Сохранять между запусками приложения",
+        "Save between application runs",
+    ),
+    (
+        "Отменить изменения переменной",
+        "Discard this variable edit",
+    ),
+    ("Сохранить переменную", "Save variable"),
+    (
+        "Применить определение переменной",
+        "Apply the variable definition",
+    ),
+    ("Переменная сохранена", "Variable saved"),
+    (
+        "Неизвестная операция ветвления.",
+        "Unknown branch operation.",
+    ),
+    (
+        "Перед запуском вычисления нужны числа на входах A и B.",
+        "Calculate needs numbers at A and B before Run.",
+    ),
+    (
+        "Неизвестная операция вычисления.",
+        "Unknown calculation operation.",
+    ),
+    (
+        "В схеме есть некорректные или циклические связи.",
+        "The graph contains invalid or cyclic connections.",
+    ),
+    (
+        "Определить данные и выбрать, что сохраняется",
+        "Define data and choose what is saved",
+    ),
+    ("Добавить запись", "Add a record"),
+    ("Все записи", "All records"),
+    ("Активные записи", "Active records"),
+    ("Выполненные записи", "Completed records"),
+    ("Фильтр записей", "Filter records"),
+    (
+        "Активных: {} · выполненных: {} · всего: {}",
+        "{} active · {} completed · {} total",
+    ),
+    (
+        "Отметить запись как выполненную",
+        "Mark record as completed",
+    ),
+    (
+        "Измените запись, затем нажмите Enter или кнопку сохранения",
+        "Edit record, then press Enter or Save",
+    ),
+    ("Сохранить запись", "Save record"),
+    ("Удалить запись", "Delete record"),
+    (
+        "Записей пока нет. Добавьте первую выше.",
+        "No records yet. Add one above.",
+    ),
+    (
+        "Нет записей, соответствующих фильтру.",
+        "No records match this filter.",
+    ),
+    (
+        "Сохранённые записи появятся при запуске приложения.",
+        "Saved records appear when the application runs.",
+    ),
+    (
+        "Идентификатор данных приложения должен содержать 1–96 латинских букв, цифр, дефисов или подчёркиваний.",
+        "Application data ID must contain 1–96 ASCII letters, digits, hyphens or underscores.",
+    ),
+    (
+        "Данные приложения превышают предел в 1 МиБ.",
+        "Application data exceeds the 1 MiB limit.",
+    ),
+    (
+        "Не удалось преобразовать данные приложения: {}",
+        "Cannot encode application data: {}",
+    ),
+    (
+        "В проекте может быть не более 256 переменных.",
+        "A project supports at most 256 variables.",
+    ),
+    (
+        "Некорректное имя переменной: {}. Начните с латинской буквы или подчёркивания, затем используйте латинские буквы, цифры и подчёркивания. Максимум — 64 символа.",
+        "Invalid variable name: {}. Use a letter or underscore followed by letters, digits or underscores, up to 64 characters.",
+    ),
+    (
+        "Переменная {} определена несколько раз.",
+        "Variable {} is defined more than once.",
+    ),
+    (
+        "Начальное значение {} должно иметь тип {}.",
+        "Initial value for {} must have type {}.",
+    ),
+    (
+        "Некорректное значение заданного типа: {}",
+        "Invalid typed value: {}",
+    ),
+    (
+        "Ожидается значение типа {}.",
+        "Expected a value of type {}.",
+    ),
+    (
+        "Текст записи не должен быть пустым.",
+        "A record needs nonempty text.",
+    ),
+    (
+        "Текст записи превышает предел в 4096 байт.",
+        "Record text exceeds the 4096-byte limit.",
+    ),
+    (
+        "Список может содержать не более 1000 записей.",
+        "A record list supports at most 1000 records.",
+    ),
+    (
+        "У записи некорректный идентификатор.",
+        "A record has an invalid identifier.",
+    ),
+    (
+        "В списке есть записи с одинаковыми идентификаторами.",
+        "A record list contains duplicate identifiers.",
+    ),
+    (
+        "Для списка записей нужна переменная типа «Список».",
+        "A record list requires a List variable.",
+    ),
+    ("Некорректный список записей: {}", "Invalid record list: {}"),
+    (
+        "Не удалось преобразовать список записей: {}",
+        "Cannot encode record list: {}",
+    ),
+    (
+        "Неподдерживаемый формат данных приложения. Существующие данные сохранены без изменений.",
+        "Unsupported application data format. Existing data was left unchanged.",
+    ),
+    (
+        "В файле данных приложения есть некорректные имена переменных или превышено их количество.",
+        "The application data file has invalid variable names or too many variables.",
+    ),
+    (
+        "Не удалось найти данные приложения: переменная HOME не задана.",
+        "Cannot locate application data: HOME is not set.",
+    ),
+    (
+        "Путь к папке данных приложения должен быть абсолютным и не содержать переходов к родительской папке.",
+        "The application data directory must be an absolute path without parent traversal.",
+    ),
+    (
+        "У пути к данным приложения нет родительской папки.",
+        "Application data path has no parent directory.",
+    ),
+    (
+        "Путь к данным приложения не является обычной папкой: {}",
+        "Application data directory is not a real directory: {}",
+    ),
+    (
+        "Данные приложения находятся не в обычном файле: {}",
+        "Application data is not a regular file: {}",
+    ),
+    (
+        "Данные приложения изменились во время открытия. Откройте приложение заново.",
+        "Application data changed while it was being opened. Reopen the application.",
+    ),
+    (
+        "Данные изменились в другом экземпляре приложения. Откройте приложение заново перед следующим сохранением.",
+        "Application data changed in another instance. Reopen the application before saving again.",
+    ),
+    (
+        "Блокировка данных приложения находится не в обычном файле: {}",
+        "Application data lock is not a regular file: {}",
+    ),
+    (
+        "Другой экземпляр приложения сохраняет данные. Повторите действие после завершения сохранения.",
+        "Application data is being saved by another instance. Try again after that save finishes.",
+    ),
+    (
+        "Блокировка данных изменилась во время открытия. Повторите действие.",
+        "Application data lock changed while it was being opened. Try again.",
+    ),
+    (
+        "Не удалось загрузить данные приложения: {}. Существующие данные сохранены без изменений.",
+        "Cannot load application data: {}. Existing data was left unchanged.",
+    ),
+    (
+        "Сохранённое значение {} имеет другой тип. Существующие данные сохранены без изменений.",
+        "Stored value for {} has a different type. Existing data was left unchanged.",
+    ),
+    ("Неизвестная переменная: {}", "Unknown variable: {}"),
+    (
+        "Переменная {} требует тип {}.",
+        "Variable {} requires type {}.",
+    ),
+    (
+        "Цепочка событий превысила предел обновлений. Проверьте обратные связи через переменные.",
+        "This event chain exceeds its update limit. Check variable feedback connections.",
+    ),
+    (
+        "Очередь событий приложения заполнена. Дождитесь обработки ожидающих событий.",
+        "The application event queue is full. Wait for pending events.",
+    ),
+    (
+        "Этот сеанс приложения закрыт.",
+        "This application session is closed.",
+    ),
+    (
+        "Список записей достиг заданного предела.",
+        "This record list has reached its configured capacity.",
+    ),
+    (
+        "Выбранная переменная не существует.",
+        "The selected variable does not exist.",
+    ),
+    (
+        "Выбранная запись больше не существует.",
+        "The selected record no longer exists.",
+    ),
+    (
+        "Не удалось загрузить данные приложения. Изменение данных отключено: {}",
+        "Application data could not be loaded. Data changes are disabled: {}",
+    ),
+    (
+        "Данные предпросмотра сохраняются отдельно от данных экспортированного приложения.",
+        "Preview data is saved separately from exported application data.",
+    ),
+    ("Выберите переменную", "Select a variable"),
+    ("Выход", "Output"),
+    ("Получатель и вход", "Destination and input"),
+    (
+        "Не удалось проверить папку данных приложения",
+        "Cannot inspect application data directory",
+    ),
+    (
+        "Не удалось создать папку данных приложения",
+        "Cannot create application data directory",
+    ),
+    (
+        "Не удалось проверить данные приложения",
+        "Cannot inspect application data",
+    ),
+    (
+        "Не удалось прочитать данные приложения",
+        "Cannot read application data",
+    ),
+    (
+        "Не удалось проверить блокировку данных приложения",
+        "Cannot inspect application data lock",
+    ),
+    (
+        "Не удалось открыть блокировку данных приложения",
+        "Cannot open application data lock",
+    ),
+    (
+        "Не удалось заблокировать данные приложения",
+        "Cannot lock application data",
+    ),
+    (
+        "Не удалось создать временный файл данных приложения",
+        "Cannot create application data temporary file",
+    ),
+    (
+        "Не удалось записать данные приложения",
+        "Cannot write application data",
+    ),
+    (
+        "Не удалось заменить данные приложения",
+        "Cannot replace application data",
+    ),
+    (
+        "Переменные доступны всем схемам приложения. Выберите значения, которые сохраняются после перезапуска.",
+        "Variables are shared by the application's workflows. Choose which values survive a restart.",
+    ),
+    (
+        "Данные предпросмотра и экспортированного приложения хранятся отдельно. Сохранение проекта Forma записывает определения переменных; рабочие записи сохраняются отдельно.",
+        "Preview data and exported application data are stored separately. Saving a Forma project saves definitions, not runtime records.",
+    ),
+    (
+        "Переменных пока нет. Добавьте переменную и выберите её в блоке чтения, записи или списка записей.",
+        "No variables yet. Add one, then select it in a Read variable, Write variable, or Record list block.",
+    ),
+    ("Сохраняется между запусками", "Saved between runs"),
+    ("Только текущий сеанс", "Session only"),
+    (
+        "При удалении определения его сохранённые данные остаются. Начальные значения используются, когда сохранённого значения ещё нет.",
+        "Removing a definition keeps its saved application data. Initial values apply when no saved value exists.",
+    ),
+    ("Редактировать переменную приложения", "Edit variable"),
+    (
+        "Используйте латинские буквы, цифры и подчёркивания. Постоянные имена позволяют найти сохранённые значения после обновления.",
+        "Use letters, numbers and underscores. Names stay stable so saved values can be found after an update.",
+    ),
+    (
+        "Текст вводится напрямую. Списки и объекты задаются в JSON. Для списка записей начните с пустого массива: [].",
+        "Text is entered directly. Lists and objects use JSON. A Record list starts with an empty list: [].",
+    ),
+    ("Равно", "equals"),
+    ("Не равно", "not_equals"),
+    ("Больше", "greater"),
+    ("Меньше", "less"),
+    ("Пустое значение", "is_empty"),
+    ("Непустое значение", "is_not_empty"),
+    ("Число для сравнения", "Numeric comparison"),
+    (
+        "Выберите переменную типа «Список» с начальным значением []. Записи можно изменять, отмечать, фильтровать и удалять. Настройка переменной определяет, сохраняются ли они.",
+        "Choose a List variable with an empty initial list []. Entries can be edited, completed, filtered and removed. The variable controls whether they are saved.",
+    ),
+    (
+        "Передаёт текущее значение при открытии окна, изменении переменной и получении сигнала.",
+        "Emits the current value when the window opens, when the variable changes, and when a signal reaches this block.",
+    ),
+    (
+        "Преобразует вход в тип переменной и сохраняет его. Принятое значение идёт на обычный выход, ошибки — на выход «Ошибка».",
+        "Converts input to the variable type and saves it. The output emits the accepted value; failures use the Error output.",
+    ),
+    (
+        "Подходящие значения идут на выход «Да», остальные — на «Нет». Текст сравнивается со значением выше, числа — с полем «Число для сравнения».",
+        "Matching values follow Yes; other values follow No. Text comparisons use the value above, numeric comparisons use Numeric comparison.",
+    ),
+    (
+        "Подключите числа ко входам A и B, а кнопку — ко входу запуска. A и B запоминают последние значения; событие запуска выполняет вычисление.",
+        "Connect numbers to A and B, then a button to Run. A and B remember their latest values; Run performs the calculation.",
+    ),
+    (
+        "Имя переменной слишком длинное.",
+        "The variable name is too long.",
+    ),
+    (
+        "Выберите существующую переменную приложения для этого блока.",
+        "Choose an existing application variable for this block.",
+    ),
+    (
+        "Списку записей нужна переменная типа «Список».",
+        "A record list needs a List variable.",
+    ),
+    (
+        "Начальным значением переменной списка должны быть корректные записи или пустой массив.",
+        "The List variable must start with valid records or an empty array.",
+    ),
+    (
+        "Передаёт переменную приложения при запуске, её изменении и получении события.",
+        "Emit an application variable at startup, when it changes, or when this block receives an event.",
+    ),
+    (
+        "Проверяет и сохраняет входящее значение в выбранной переменной приложения, затем передаёт сохранённое значение.",
+        "Validate and store an incoming value in the selected application variable, then emit the stored value.",
+    ),
+    (
+        "Направляет исходное значение на выход «Да» или «Нет» по выбранному условию. Некорректное число идёт на выход «Ошибка».",
+        "Send the original value through Yes or No according to the selected condition. Invalid numeric input uses Error.",
+    ),
+    (
+        "Запоминает числа на входах A и B. Событие запуска вычисляет результат; отсутствие значений и ошибки вычисления идут на выход «Ошибка».",
+        "Store numbers received at A and B. An event at Run calculates the result; Error receives missing values or failed calculations.",
+    ),
+    (
+        "Позволяет добавлять, изменять, отмечать, фильтровать и удалять записи в переменной списка. Входящий текст добавляет запись; изменения передают весь список в JSON.",
+        "Add, edit, complete, filter, and remove records stored in a List variable. Incoming text adds a record; changes emit the complete list as JSON.",
+    ),
+    (
+        "Выберите A, B или запуск в качестве входа блока вычисления.",
+        "Choose A, B, or Run for a Calculate input.",
+    ),
+    (
+        "Сохраните проект, чтобы после перезапуска Forma сохранить доступ к записям предпросмотра.",
+        "Save this project to keep access to its preview records after restarting Forma.",
+    ),
+    (
+        "Не удалось загрузить сохранённые записи переменной {}. Изменение данных отключено: {}",
+        "Saved records for variable {} could not be loaded. Data changes are disabled: {}",
+    ),
+    (
+        "Выбран выход «{}». Выберите входной контакт; щелчок по фону отменяет связь.",
+        "Output {} selected. Choose an input port; click the background to cancel.",
+    ),
+    (
+        "Выберите выходной контакт, затем входной.",
+        "Choose an output port, then an input port.",
+    ),
 ];
 
 #[cfg(test)]

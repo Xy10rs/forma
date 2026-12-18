@@ -25,10 +25,15 @@ Forma's build.log records build output.
 
 ## Project and custom code
 
-project.json uses Forma project format v5 and preserves its signal language.
+project.json uses Forma project format v6 and preserves its signal language.
 Open it in Forma to continue editing. Changes to project.json require a rebuild;
 changes to the exported Rust source do not automatically update the editor.
 User labels and source code are preserved exactly as authored.
+
+Application variables marked persistent are stored separately from project.json
+in the user data directory. Preview data uses a separate namespace. Keep the
+project data identity stable when updating an application so it can find its
+existing records. Never distribute another user's runtime data with your source.
 
 Python blocks require python3 and any modules used by your code. Rust blocks
 require rustc. Code runs with your user permissions. Each event has a 10-second

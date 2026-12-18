@@ -2,14 +2,54 @@
 use super::*;
 
 pub fn capture(studio: &Ui, mode: &str) {
-    let mut project = Project::new_in(1, false, "en");
-    project.pages[0] = templates::create(0, "en");
-    project.name = project.pages[0].name.clone();
+    let project = templates::create_project(
+        if matches!(mode, "tasks" | "editor" | "gallery") {
+            10
+        } else {
+            0
+        },
+        "en",
+    );
     studio.reset(project, None);
     studio.select(Some(3));
     studio.fit_graph();
     if mode == "gallery" {
         studio.gallery(false);
+    }
+    if mode == "tasks" {
+        assert!(std::env::var_os("FORMA_APP_DATA_DIR").is_some());
+        let preview = runtime::preview(&studio.app, &studio.p.borrow(), false);
+        preview.set_default_size(760, 640);
+        let widgets = descendants(preview.upcast_ref());
+        let input = widgets
+            .iter()
+            .find(|w| w.widget_name() == "forma-record-input-0-2")
+            .unwrap()
+            .clone()
+            .downcast::<gtk::Entry>()
+            .unwrap();
+        let add = widgets
+            .iter()
+            .find(|w| w.widget_name() == "forma-record-add-0-2")
+            .unwrap()
+            .clone()
+            .downcast::<gtk::Button>()
+            .unwrap();
+        for text in [
+            "Sketch the app interface",
+            "Connect the behavior blocks",
+            "Build and share the application",
+        ] {
+            input.set_text(text);
+            add.emit_clicked();
+        }
+        let widgets = descendants(preview.upcast_ref());
+        if let Some(check) = widgets
+            .iter()
+            .find_map(|w| w.downcast_ref::<gtk::CheckButton>())
+        {
+            check.set_active(true);
+        }
     }
     if mode == "preview" {
         let preview = runtime::preview(&studio.app, &studio.p.borrow(), false);

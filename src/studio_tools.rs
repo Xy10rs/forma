@@ -60,9 +60,9 @@ impl Studio {
         let mut rows = Vec::new();
         let mut sections = Vec::new();
         for (title, kinds) in [
-            ("Interface", vec![1, 2, 7, 9, 18, 19, 20, 21, 23]),
-            ("Text and data", vec![12, 13, 14, 22]),
-            ("Logic and events", vec![0, 3, 4, 15, 16, 17]),
+            ("Interface", vec![1, 2, 7, 9, 18, 19, 20, 21, 23, 28]),
+            ("Text and data", vec![12, 13, 14, 22, 24, 25, 27]),
+            ("Logic and events", vec![0, 3, 4, 15, 16, 17, 26]),
             ("System and code", vec![5, 6, 8, 10, 11]),
         ] {
             let title = label(tr(title), "section");
@@ -142,7 +142,7 @@ impl Studio {
         let cards = Panel::new(Vertical, 6);
         scroll.set_child(Some(&cards));
         body.append(&scroll);
-        let selected = Rc::new(Cell::new(Some(0usize)));
+        let selected = Rc::new(Cell::new(Some(10usize)));
         let mut choices = Vec::new();
         let language = i18n::language().to_owned();
         let catalog = templates::catalog(&language);
@@ -161,6 +161,7 @@ impl Studio {
                 i18n::in_language(&language, SCHEME_HELP[i]).into(),
             ));
         }
+        let mut previous_new: Option<gtk::Button> = None;
         for (index, (title, description)) in descriptions.into_iter().enumerate() {
             let card = gtk::Button::new();
             card.add_css_class("template-card");
@@ -173,10 +174,15 @@ impl Studio {
             content.append(&description_label);
             card.set_child(Some(&content));
             card.set_widget_name(&format!("template-{index}"));
-            if index == 0 {
+            if index == 10 {
                 card.add_css_class("suggested-action");
             }
-            cards.append(&card);
+            if (10..templates::CATALOG.len()).contains(&index) {
+                cards.insert_child_after(&card, previous_new.as_ref());
+                previous_new = Some(card.clone());
+            } else {
+                cards.append(&card);
+            }
             choices.push((card, format!("{title} {description}").to_lowercase()));
         }
         for (index, (card, _)) in choices.iter().enumerate() {
@@ -250,6 +256,7 @@ impl Studio {
                     }
                     drop(project);
                     studio.edit(|p| {
+                        templates::attach_variables(index, p, &mut page);
                         studio.page.set(p.pages.len());
                         p.pages.push(page);
                     });
@@ -258,6 +265,7 @@ impl Studio {
                     studio.fit_graph();
                 } else {
                     let mut project = Project::new_in(kind.selected() as usize, false, &language);
+                    templates::attach_variables(index, &mut project, &mut page);
                     project.name = page.name.clone();
                     project.pages = vec![page];
                     let next = studio.clone();
@@ -342,7 +350,7 @@ impl Studio {
         if kind >= 12 {
             self.props.append(&label(tr("Behavior"), "heading"));
         }
-        if matches!(kind, 12 | 14 | 15) {
+        if matches!(kind, 12 | 14 | 15 | 26 | 27) {
             let operations: &[&str] = match kind {
                 12 => &[
                     "trim",
@@ -353,6 +361,17 @@ impl Studio {
                     "words",
                 ],
                 14 => &["add", "subtract", "multiply", "divide", "round", "abs"],
+                26 => &[
+                    "equals",
+                    "not_equals",
+                    "contains",
+                    "not_contains",
+                    "greater",
+                    "less",
+                    "is_empty",
+                    "is_not_empty",
+                ],
+                27 => &["add", "subtract", "multiply", "divide"],
                 _ => &["contains", "not_contains"],
             };
             let choice =
@@ -377,6 +396,14 @@ impl Studio {
         }
         let fields: Vec<(&str, &str, f64, f64, f64, f64)> = match kind {
             14 => vec![("Operand", "number", node.config.number, -1e9, 1e9, 0.1)],
+            26 => vec![(
+                "Numeric comparison",
+                "number",
+                node.config.number,
+                -1e9,
+                1e9,
+                0.1,
+            )],
             16 => vec![
                 ("Start value", "minimum", node.config.minimum, -1e9, 1e9, 1.),
                 ("Increment", "step", node.config.step, 0.001, 1e6, 1.),
@@ -393,7 +420,7 @@ impl Studio {
                 ("Minimum", "minimum", node.config.minimum, -1e9, 1e9, 1.),
                 ("Maximum", "maximum", node.config.maximum, -1e9, 1e9, 1.),
             ],
-            23 => vec![(
+            23 | 28 => vec![(
                 "Maximum list items",
                 "max_items",
                 node.config.max_items as f64,
@@ -435,6 +462,76 @@ impl Studio {
                 }
             });
             self.props.append(&spin);
+        }
+        if matches!(kind, 24 | 25 | 28) {
+            self.props.append(&label(tr("Variable"), "dim-label"));
+            let definitions = self.p.borrow().variables.clone();
+            let names: Vec<_> = definitions
+                .iter()
+                .filter(|v| kind != 28 || v.kind == crate::app_data::ValueKind::List)
+                .map(|v| v.name.clone())
+                .collect();
+            let mut titles = vec![tr("Select a variable").to_owned()];
+            titles.extend(names.iter().cloned());
+            let choices =
+                gtk::DropDown::from_strings(&titles.iter().map(String::as_str).collect::<Vec<_>>());
+            choices.set_widget_name("block-variable");
+            choices.set_selected(
+                names
+                    .iter()
+                    .position(|name| *name == node.config.variable)
+                    .map(|i| i as u32 + 1)
+                    .unwrap_or(0),
+            );
+            let weak = Rc::downgrade(self);
+            choices.connect_selected_notify(move |choice| {
+                if let Some(studio) = weak.upgrade() {
+                    let value = choice
+                        .selected()
+                        .checked_sub(1)
+                        .and_then(|i| names.get(i as usize))
+                        .cloned()
+                        .unwrap_or_default();
+                    studio.edit(|p| p.pages[page].nodes[index].config.variable = value);
+                }
+            });
+            self.props.append(&choices);
+            let studio = self.clone();
+            button(
+                &self.props,
+                "document-properties-symbolic",
+                tr("Application variables"),
+                tr("Define data and choose what is saved"),
+                move || {
+                    studio.variables();
+                },
+            );
+            let hint = label(
+                tr(if kind == 28 {
+                    "Choose a List variable with an empty initial list []. Entries can be edited, completed, filtered and removed. The variable controls whether they are saved."
+                } else if kind == 24 {
+                    "Emits the current value when the window opens, when the variable changes, and when a signal reaches this block."
+                } else {
+                    "Converts input to the variable type and saves it. The output emits the accepted value; failures use the Error output."
+                }),
+                "dim-label",
+            );
+            hint.set_wrap(true);
+            hint.set_max_width_chars(27);
+            self.props.append(&hint);
+        }
+        if matches!(kind, 26 | 27) {
+            let hint = label(
+                tr(if kind == 26 {
+                    "Matching values follow Yes; other values follow No. Text comparisons use the value above, numeric comparisons use Numeric comparison."
+                } else {
+                    "Connect numbers to A and B, then a button to Run. A and B remember their latest values; Run performs the calculation."
+                }),
+                "dim-label",
+            );
+            hint.set_wrap(true);
+            hint.set_max_width_chars(27);
+            self.props.append(&hint);
         }
         if kind == 19 {
             self.props
@@ -486,33 +583,47 @@ impl Studio {
     }
 
     pub fn connection_picker(self: &Ui, page_index: usize, node_index: usize, page: &Page) {
-        if !block_source(page.nodes[node_index].kind) {
+        let source_kind = page.nodes[node_index].kind;
+        let outlets = block_outlets(source_kind);
+        if outlets.is_empty() {
             return;
         }
-        let candidates: Vec<_> = page
-            .nodes
-            .iter()
-            .enumerate()
-            .filter(|(i, n)| {
-                *i != node_index && block_target(n.kind) && !page.links.contains(&(node_index, *i))
-            })
-            .map(|(i, n)| {
-                (
-                    i,
+        let mut candidates = Vec::new();
+        for (index, node) in page.nodes.iter().enumerate() {
+            if index == node_index {
+                continue;
+            }
+            for &inlet in block_inlets(node.kind) {
+                candidates.push((
+                    index,
+                    inlet,
                     format!(
-                        "#{} · {} · {}",
-                        i + 1,
-                        tr(BLOCKS[n.kind]),
-                        n.text.chars().take(25).collect::<String>()
+                        "#{} · {} · {} · {}",
+                        index + 1,
+                        tr(BLOCKS[node.kind]),
+                        tr(inlet.label()),
+                        node.text.chars().take(20).collect::<String>()
                     ),
-                )
-            })
-            .collect();
+                ));
+            }
+        }
         if candidates.is_empty() {
             return;
         }
-        let titles: Vec<_> = candidates.iter().map(|(_, s)| s.as_str()).collect();
-        let choice = gtk::DropDown::from_strings(&titles);
+        self.props.append(&label(tr("Output"), "dim-label"));
+        let output =
+            gtk::DropDown::from_strings(&outlets.iter().map(|o| tr(o.label())).collect::<Vec<_>>());
+        output.set_widget_name("connection-output");
+        self.props.append(&output);
+        self.props
+            .append(&label(tr("Destination and input"), "dim-label"));
+        let choice = gtk::DropDown::from_strings(
+            &candidates
+                .iter()
+                .map(|(_, _, text)| text.as_str())
+                .collect::<Vec<_>>(),
+        );
+        choice.set_widget_name("connection-input");
         self.props.append(&choice);
         let weak = Rc::downgrade(self);
         button(
@@ -522,9 +633,18 @@ impl Studio {
             tr("Create a connection without dragging"),
             move || {
                 if let Some(studio) = weak.upgrade() {
-                    let target = candidates[choice.selected() as usize].0;
+                    let Some(&(target, inlet, _)) = candidates.get(choice.selected() as usize)
+                    else {
+                        return;
+                    };
+                    let Some(&outlet) = outlets.get(output.selected() as usize) else {
+                        return;
+                    };
                     let mut result = Ok(());
-                    studio.edit(|p| result = p.pages[page_index].connect(node_index, target));
+                    studio.edit(|p| {
+                        result =
+                            p.pages[page_index].connect_ports(node_index, outlet, target, inlet)
+                    });
                     studio.msg(
                         &result
                             .err()
@@ -533,7 +653,8 @@ impl Studio {
                     studio.inspect();
                 }
             },
-        );
+        )
+        .set_widget_name("connection-add");
     }
 
     pub fn focus_node(self: &Ui, page: usize, node: Option<usize>) {

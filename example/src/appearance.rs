@@ -72,6 +72,7 @@ pub fn widget(node: &Node) -> gtk::Widget {
         }
         21 => return multiline(node).0.upcast(),
         23 => return list(node).0.upcast(),
+        28 => return record_preview(node).upcast(),
         _ => gtk::Label::new(Some(&node.text)).upcast(),
     };
     apply(&widget, node);
@@ -120,6 +121,35 @@ pub fn list(node: &Node) -> (gtk::Box, gtk::ListBox, gtk::Button) {
     (content, rows, clear)
 }
 
+/// Design-time representation only. Opening the layout editor must never read
+/// or write the application's saved records.
+fn record_preview(node: &Node) -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let caption = gtk::Label::new(Some(&node.text));
+    caption.set_xalign(0.);
+    content.append(&caption);
+    let row = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+    let entry = gtk::Entry::new();
+    entry.set_placeholder_text(Some(crate::i18n::tr("Add a record")));
+    entry.set_hexpand(true);
+    row.append(&entry);
+    row.append(&gtk::Button::with_label(crate::i18n::tr("Add")));
+    content.append(&row);
+    content.append(&gtk::DropDown::from_strings(&[
+        crate::i18n::tr("All records"),
+        crate::i18n::tr("Active records"),
+        crate::i18n::tr("Completed records"),
+    ]));
+    let hint = gtk::Label::new(Some(crate::i18n::tr(
+        "Saved records appear when the application runs.",
+    )));
+    hint.set_wrap(true);
+    hint.add_css_class("dim-label");
+    content.append(&hint);
+    apply(content.upcast_ref(), node);
+    content
+}
+
 pub fn apply(widget: &gtk::Widget, node: &Node) {
     let style = &node.appearance;
     if node.layout.accent && style.style != 3 {
@@ -138,6 +168,7 @@ pub fn apply(widget: &gtk::Widget, node: &Node) {
         }
     }
     let default_width = match node.kind {
+        28 => 360,
         18..=21 | 23 => 240,
         _ => 0,
     };

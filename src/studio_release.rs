@@ -627,10 +627,23 @@ impl Studio {
         });
         dialog.present();
     }
+    pub fn preserve_data_identity(&self) {
+        if self.path.borrow().is_none() && self.p.borrow().variables.iter().any(|v| v.persistent) {
+            // Even an unedited starter project must retain the identity that
+            // locates its preview records. Existing save/recovery UI handles it.
+            self.saved.replace(None);
+            self.update();
+            self.autosave();
+            self.msg(tr(
+                "Save this project to keep access to its preview records after restarting Forma.",
+            ));
+        }
+    }
     pub fn preview_checked(self: &Ui) {
         if !self.valid_snapshot() {
             return;
         }
+        self.preserve_data_identity();
         let studio = self.clone();
         self.trust_code(move || {
             crate::runtime::preview(&studio.app, &studio.p.borrow(), false);
@@ -640,6 +653,7 @@ impl Studio {
         if !self.valid_snapshot() {
             return;
         }
+        self.preserve_data_identity();
         let studio = self.clone();
         self.trust_code(move || studio.debug_preview());
     }

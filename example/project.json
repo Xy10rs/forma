@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "language": "en",
   "name": "Forma · appearance and code",
   "kind": 1,
@@ -6121,6 +6121,91 @@
         ]
       ],
       "layout_mode": 1
+    },
+    {
+      "name": "Task planner",
+      "layout_mode": 1,
+      "nodes": [
+        {
+          "kind": 2,
+          "text": "Task planner",
+          "x": 24.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 24,
+            "width": 0,
+            "height": 40,
+            "accent": false
+          },
+          "config": {}
+        },
+        {
+          "kind": 2,
+          "text": "Add, edit, complete and filter tasks. Records are saved automatically.",
+          "x": 24.0,
+          "y": 140.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 80,
+            "width": 0,
+            "height": 40,
+            "accent": false
+          },
+          "config": {}
+        },
+        {
+          "kind": 28,
+          "text": "My tasks",
+          "x": 280.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 136,
+            "width": 0,
+            "height": 320,
+            "accent": false
+          },
+          "config": {
+            "variable": "tasks"
+          }
+        },
+        {
+          "kind": 2,
+          "text": "",
+          "x": 540.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 472,
+            "width": 0,
+            "height": 40,
+            "accent": false
+          },
+          "config": {}
+        }
+      ],
+      "links": [
+        {
+          "from": 2,
+          "to": 3,
+          "outlet": "error",
+          "inlet": "value"
+        }
+      ]
+    }
+  ],
+  "data_id": "forma-example",
+  "variables": [
+    {
+      "name": "tasks",
+      "kind": "list",
+      "initial": [],
+      "persistent": true
     }
   ]
 }

@@ -1,6 +1,9 @@
+mod app_data;
 mod appearance;
+mod data_runtime_checks;
 mod i18n;
 mod jobs;
+mod record_list;
 mod scripting;
 mod toolchain;
 // The model is shared with the editor; this runtime uses only part of it.
@@ -20,6 +23,9 @@ fn main() {
         adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
         let w = runtime::preview(a, &p, true);
         if std::env::var_os("FORMA_TEST").is_some() {
+            if let Ok(phase) = std::env::var("FORMA_EXPECT_PERSISTENCE") {
+                data_runtime_checks::verify_export(&w, &p, &phase);
+            }
             if std::env::var_os("FORMA_EXPECT_WORKFLOWS").is_some() {
                 let mut pending = vec![w.clone().upcast::<gtk::Widget>()];
                 let mut output = false;
@@ -48,8 +54,10 @@ fn main() {
                 let mut labels = vec![];
                 while let Some(widget) = pending.pop() {
                     if let Some(entry) = widget.downcast_ref::<gtk::Entry>() {
-                        entry.set_text("проверка");
-                        entry.emit_activate();
+                        if widget.widget_name().starts_with("forma-node-") {
+                            entry.set_text("проверка");
+                            entry.emit_activate();
+                        }
                     }
                     if let Ok(label) = widget.clone().downcast::<gtk::Label>() {
                         labels.push(label)

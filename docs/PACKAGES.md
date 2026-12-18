@@ -8,11 +8,11 @@ Download packages from [Xy10rs/forma Releases](https://github.com/Xy10rs/forma/r
 
 | Download | Intended system | Runtime libraries |
 | --- | --- | --- |
-| `forma_1.1.0-1_amd64.deb` | Debian 13 | Installed by APT as declared dependencies. |
-| `forma-1.1.0-1.x86_64.rpm` | Fedora 44 or 45 | Installed by DNF as declared dependencies. |
-| `Forma-1.1.0-x86_64.AppImage` | Linux x86-64 with glibc 2.39 or newer | GTK/Libadwaita and supporting libraries are bundled; glibc and graphics/desktop services come from the host. |
-| `Forma-1.1.0-linux-x86_64.zip` | Linux with compatible GTK/Libadwaita installed | Uses system libraries. |
-| `Forma-1.1.0-source.zip` | A supported Linux build environment | Requires a local build. |
+| `forma_1.2.0-1_amd64.deb` | Debian 13 | Installed by APT as declared dependencies. |
+| `forma-1.2.0-1.x86_64.rpm` | Fedora 44 or 45 | Installed by DNF as declared dependencies. |
+| `Forma-1.2.0-x86_64.AppImage` | Linux x86-64 with glibc 2.39 or newer | GTK/Libadwaita and supporting libraries are bundled; glibc and graphics/desktop services come from the host. |
+| `Forma-1.2.0-linux-x86_64.zip` | Linux with compatible GTK/Libadwaita installed | Uses system libraries. |
+| `Forma-1.2.0-source.zip` | A supported Linux build environment | Requires a local build. |
 
 The native packages use a conservative Debian 13-era dependency floor: glibc 2.41, GTK 4.18, Libadwaita 1.7 and GLib 2.84. These package requirements are stricter than the source project's enabled minimum GTK API. Older distributions may need a local build. The RPM is provided by this project; it is not an official Fedora repository package.
 
@@ -20,16 +20,16 @@ The current Debian release and its component versions are documented in [Debian'
 
 ## Upgrading projects
 
-Forma 1.1 reads project formats 1–4 and saves format 5. Keep an original if an earlier editor must still open the project; older editors cannot read format 5. A manual save keeps the immediately previous saved bytes in `.bak`, which later saves replace. Existing user data remains outside the package payload.
+Forma 1.2 reads project formats 1–5 and saves format 6. Keep an original if an earlier editor must still open the project; older editors cannot read format 6. A manual save keeps the immediately previous saved bytes in `.bak`, which later saves replace. Existing user data remains outside the package payload. Format 6 preserves the project's application-data identity across saves and exports. Preview data lives under `$XDG_DATA_HOME/forma/previews/<data_id>` and exported application data under `$XDG_DATA_HOME/forma/apps/<data_id>`; the fallback data root is `~/.local/share`. Installing or removing the editor package does not erase these directories. Persistent values are not bundled into application exports. See [application storage](WORKFLOWS.md#application-variables-and-storage).
 
 ## Verify a download
 
 Download the asset and its matching `.sha256` sidecar into the same directory. For example:
 
 ```sh
-sha256sum --check forma_1.1.0-1_amd64.deb.sha256
-sha256sum --check forma-1.1.0-1.x86_64.rpm.sha256
-sha256sum --check Forma-1.1.0-x86_64.AppImage.sha256
+sha256sum --check forma_1.2.0-1_amd64.deb.sha256
+sha256sum --check forma-1.2.0-1.x86_64.rpm.sha256
+sha256sum --check Forma-1.2.0-x86_64.AppImage.sha256
 ```
 
 Run only the commands for files you downloaded. Each must report `OK`. These hashes detect corruption or a mismatch between files; they are not package-signing certificates.
@@ -39,7 +39,7 @@ Run only the commands for files you downloaded. Each must report `OK`. These has
 Open a terminal in the download directory:
 
 ```sh
-sudo apt install ./forma_1.1.0-1_amd64.deb
+sudo apt install ./forma_1.2.0-1_amd64.deb
 forma --doctor
 forma
 ```
@@ -59,7 +59,7 @@ Your projects and current-user settings are outside the package payload and are 
 Open a terminal in the download directory:
 
 ```sh
-sudo dnf install ./forma-1.1.0-1.x86_64.rpm
+sudo dnf install ./forma-1.2.0-1.x86_64.rpm
 forma --doctor
 forma
 ```
@@ -77,9 +77,9 @@ sudo dnf remove forma
 Make the downloaded file executable and launch it:
 
 ```sh
-chmod +x Forma-1.1.0-x86_64.AppImage
-./Forma-1.1.0-x86_64.AppImage --version
-./Forma-1.1.0-x86_64.AppImage
+chmod +x Forma-1.2.0-x86_64.AppImage
+./Forma-1.2.0-x86_64.AppImage --version
+./Forma-1.2.0-x86_64.AppImage
 ```
 
 The AppImage includes GTK/Libadwaita runtime libraries and resources, including a fallback font. Its bundled ELF files require **glibc 2.39 or newer** on the host. It also needs a graphical session and the host's graphics stack. Bundling libraries does not make an x86-64 application run on ARM or on every historical Linux distribution.
@@ -87,14 +87,14 @@ The AppImage includes GTK/Libadwaita runtime libraries and resources, including 
 If the host cannot mount AppImages through FUSE, extract it instead:
 
 ```sh
-./Forma-1.1.0-x86_64.AppImage --appimage-extract
+./Forma-1.2.0-x86_64.AppImage --appimage-extract
 ./squashfs-root/AppRun --version
 ./squashfs-root/AppRun
 ```
 
 Keep the extracted directory together. An AppImage is not registered as a system package; remove its file or extracted directory when you no longer need it.
 
-The companion `Forma-1.1.0-AppImage-sources.tar.xz` contains the corresponding native-library source archives and their inventory. Bundled-library notices are included in the AppImage. Forma's application code and Rust dependency notices are also available in the source ZIP. The extracted AppDir can be inspected and its shared libraries replaced; consult the included build instructions when rebuilding components.
+The companion `Forma-1.2.0-AppImage-sources.tar.xz` contains the corresponding native-library source archives and their inventory. Bundled-library notices are included in the AppImage. Forma's application code and Rust dependency notices are also available in the source ZIP. The extracted AppDir can be inspected and its shared libraries replaced; consult the included build instructions when rebuilding components.
 
 ## Language and development tools
 
@@ -110,7 +110,7 @@ Runtime packaging does not install a Rust development environment. Building gene
 
 ## Validation scope
 
-Package checks cover metadata, payload paths, executable modes, extraction, checksums and application startup in the available test environment. A headless GTK fixture can exercise the application without a physical desktop. These checks do not establish complete hardware, portal or desktop integration coverage on every Debian or Fedora installation. Results for 1.1.0 are recorded in [RELEASE_1.1.0_VALIDATION.md](RELEASE_1.1.0_VALIDATION.md) and the associated GitHub Actions runs as checks are completed. [PACKAGING_VALIDATION.md](PACKAGING_VALIDATION.md) preserves the earlier 1.0 packaging record.
+Package checks cover metadata, payload paths, executable modes, extraction, checksums and application startup in the available test environment. A headless GTK fixture can exercise the application without a physical desktop. These checks do not establish complete hardware, portal or desktop integration coverage on every Debian or Fedora installation. Results for 1.2.0 are recorded in [RELEASE_1.2.0_VALIDATION.md](RELEASE_1.2.0_VALIDATION.md) and the associated GitHub Actions runs as checks are completed. [PACKAGING_VALIDATION.md](PACKAGING_VALIDATION.md) preserves the earlier 1.0 packaging record.
 
 ## Rebuild system packages
 
@@ -138,7 +138,7 @@ Build the editor and example first. Then use a Debian userspace with the GTK/Lib
 ```sh
 sudo apt install binutils file desktop-file-utils libglib2.0-bin libgdk-pixbuf2.0-bin \
   adwaita-icon-theme gsettings-desktop-schemas fonts-dejavu-core librsvg2-common
-python3 scripts/package_appimage.py dist/Forma-1.1.0-x86_64.AppImage
+python3 scripts/package_appimage.py dist/Forma-1.2.0-x86_64.AppImage
 ```
 
 An extracted sysroot can be selected with `--sysroot /path/to/sysroot --debs-dir /path/to/debs`. Every copied library or resource must have Debian package provenance. Build tools and temporary AppDir files stay under the ignored `build/` directory by default.
@@ -146,7 +146,7 @@ An extracted sysroot can be selected with `--sysroot /path/to/sysroot --debs-dir
 The resulting `build/appimage/bundle-manifest.json` records the exact package versions and native file checksums. The source companion builder must match that inventory against `packaging/appimage/source_manifest.json`; it rejects unrecorded versions instead of silently shipping unrelated sources. Source-download hashes and build/relink instructions are retained in the companion archive. For a new library set, update and review the source inventory before publishing either file.
 
 ```sh
-python3 scripts/package_appimage_sources.py dist/Forma-1.1.0-AppImage-sources.tar.xz \
+python3 scripts/package_appimage_sources.py dist/Forma-1.2.0-AppImage-sources.tar.xz \
   --bundle-manifest build/appimage/bundle-manifest.json \
   --appdir build/appimage/Forma.AppDir
 ```

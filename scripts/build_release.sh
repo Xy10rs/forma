@@ -88,10 +88,13 @@ sh tests/check.sh
 
 # The checked-in example is also a shipped binary; exercise both custom-code blocks.
 forma_log=$(mktemp "${TMPDIR:-/tmp}/forma-release-example.XXXXXX")
-trap 'rm -f "$forma_log"' 0
+forma_app_data=$(mktemp -d "${TMPDIR:-/tmp}/forma-release-data.XXXXXX")
+trap 'rm -f "$forma_log"; rm -rf "$forma_app_data"' 0
 trap 'exit 130' INT
 trap 'exit 143' TERM
+for forma_phase in write read; do
 if timeout 120s env GSETTINGS_BACKEND=memory FORMA_TEST=1 \
+    FORMA_APP_DATA_DIR="$forma_app_data" FORMA_EXPECT_PERSISTENCE="$forma_phase" \
     FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 PATH=/usr/bin:/bin \
     "$forma_python" tests/display.py "$forma_root/example/forma_output" >"$forma_log" 2>&1; then
     cat "$forma_log"
@@ -108,6 +111,12 @@ if ! grep -q '^EXPORTED WORKFLOWS OK' "$forma_log"; then
     printf '%s\n' 'The tracked example did not complete its workflow startup test.' >&2
     exit 1
 fi
+
+if ! grep -q "^EXPORTED PERSISTENT DATA OK $forma_phase" "$forma_log"; then
+    printf '%s\n' 'The tracked example did not preserve its records across processes.' >&2
+    exit 1
+fi
+done
 
 "$forma_python" scripts/generate_notices.py
 if [ "${FORMA_NATIVE_PACKAGES:-0}" = 1 ]; then

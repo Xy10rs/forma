@@ -2,6 +2,37 @@
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
+## 1.2.0
+
+### Applications that remember their data
+
+- Application variables with Text, Number, Boolean, List, and Object types, initial values, and optional persistence. Variables are shared across the application's tabs.
+- A variable editor with typed validation and checks for references from blocks. Changing a definition does not replace existing saved values.
+- Read variable emits at startup, after an accepted change, and on an incoming trigger. Write variable converts and validates input, commits it, and emits the accepted value.
+- Boolean input accepts `true`/`false`, `Yes`/`No`, and `Да`/`Нет`, ignoring case and surrounding whitespace. Numeric truthiness and arbitrary words are rejected.
+- Record list supports adding, editing, marking completion, filtering, and deleting records in a List variable. Incoming text adds a record; accepted changes emit the complete JSON array.
+- Preview/debug data and generated-application data use separate storage namespaces. A stable project identity preserves data through saves, Save as, export, and rebuild. Copies retain the same identity.
+- Private atomic writes, OS advisory locking, concurrent-change checks, bounded JSON, and read-only handling of corrupt or incompatible saved data. Removed definitions preserve their stored entries; capacity reductions preserve existing records.
+- Starting a persistent preview of an unsaved project marks the project for saving and recovery, so its data identity is not silently lost when closing the editor.
+
+### Named inputs and outputs
+
+- Five new block types bring the total to **29**: Read variable, Write variable, Branch, Calculate, and Record list.
+- Branch routes the original value through Yes or No using equality, substring, numeric, or empty-value comparisons. Invalid numeric input follows Error.
+- Calculate has distinct A, B, and Run inputs. A/B remember finite numbers; only Run calculates. Invalid input clears the affected operand, and missing inputs or failed arithmetic use Error.
+- Named ports appear on the canvas and in the connection picker. Multiple connections between the same blocks may use different port pairs; duplicate connections and cycles are rejected.
+- Supported processing, code, delay, variable, and record blocks expose Error for explicit failure handling. Handled errors remain visible in the signal monitor.
+- Copy, cut, paste, workflow duplication, validation, search, and graph arrangement preserve named connections and variable bindings. The monitor adds the `latched` stage for remembered calculation operands.
+- Variable observers and asynchronous events share bounded execution chains, preventing indirect variable feedback from resetting processing limits.
+
+### Templates, compatibility, and documentation
+
+- Task planner, Remembered greeting, Price and quantity, and Number branches bring the gallery to **20 prepared templates plus an empty graph**. The four additions appear first; the editor starts with Task planner.
+- Project format **6** stores variable definitions, the application-data identity, and named connection ports. Formats **1–5** remain readable, and legacy connection pairs are migrated. Preserve an original for earlier editors.
+- Generated Rust applications and the tracked example use the same storage, record, and routing behavior as preview, with their own saved-data namespace.
+- English remains the default. Russian translations, both help files, the workflow guide, package instructions, and release notes cover the new features. The AI-assistance disclosure remains prominent.
+- Candidate verification is tracked in [the 1.2.0 validation record](docs/RELEASE_1.2.0_VALIDATION.md); previous release records retain their historical scope.
+
 ## 1.1.0
 
 ### Build and inspect useful tools

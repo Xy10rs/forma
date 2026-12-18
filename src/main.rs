@@ -1,15 +1,21 @@
+mod app_data;
 mod appearance;
 mod build;
 mod cli;
 mod customize;
+mod data_checks;
+mod data_runtime_checks;
 mod diagnostics;
+mod editor_data_checks;
 mod feature_checks;
 mod i18n;
 mod jobs;
 mod model;
 mod project_store;
+mod record_list;
 mod runtime;
 mod scripting;
+mod studio_data;
 mod studio_release;
 mod studio_tools;
 mod templates;
@@ -38,7 +44,7 @@ struct Studio {
     p: RefCell<Project>,
     page: Cell<usize>,
     sel: Cell<Option<usize>>,
-    port: Cell<Option<usize>>,
+    port: Cell<Option<(usize, Outlet)>>,
     past: RefCell<Vec<Project>>,
     future: RefCell<Vec<Project>>,
     saved: RefCell<Option<Project>>,
@@ -90,6 +96,64 @@ fn padded(b: &impl IsA<gtk::Widget>, n: i32) {
     b.set_margin_top(n);
     b.set_margin_bottom(n)
 }
+
+// Keep legacy Value contacts at y+44 and the 192×88 block footprint. Named
+// contacts use separate rows inside that footprint, shared by drawing and hit
+// testing so connections always terminate at the handle the user selected.
+fn input_port_position(node: &Node, inlet: Inlet) -> (f64, f64) {
+    let row = match inlet {
+        Inlet::Value | Inlet::A => 44.,
+        Inlet::B => 62.,
+        Inlet::Run => 80.,
+    };
+    (node.x, node.y + row)
+}
+
+fn output_port_position(node: &Node, outlet: Outlet) -> (f64, f64) {
+    let row = match outlet {
+        Outlet::Value | Outlet::Yes => 44.,
+        Outlet::No => 62.,
+        Outlet::Error => 80.,
+    };
+    (node.x + 192., node.y + row)
+}
+
+fn input_at(node: &Node, x: f64, y: f64) -> Option<Inlet> {
+    let inputs = block_inlets(node.kind);
+    let width = if inputs.len() > 1 { 56. } else { 11. };
+    if !(node.x - 11. ..=node.x + width).contains(&x) {
+        return None;
+    }
+    inputs.iter().copied().find(|&input| {
+        let (_, port_y) = input_port_position(node, input);
+        (y - port_y).abs() <= 8.
+    })
+}
+
+fn output_at(node: &Node, x: f64, y: f64) -> Option<Outlet> {
+    let outputs = block_outlets(node.kind);
+    if outputs.len() == 1 && (node.x + 174. ..=node.x + 203.).contains(&x) {
+        // Retain the original simple-block right-edge click behavior.
+        return outputs.first().copied();
+    }
+    if !(node.x + 132. ..=node.x + 203.).contains(&x) {
+        return None;
+    }
+    outputs.iter().copied().find(|&output| {
+        let (_, port_y) = output_port_position(node, output);
+        (y - port_y).abs() <= 8.
+    })
+}
+
+fn outlet_color(outlet: Outlet) -> u32 {
+    match outlet {
+        Outlet::Value => 0x9383ff,
+        Outlet::Yes => 0x6ee0bf,
+        Outlet::No => 0xf7bf74,
+        Outlet::Error => 0xff7c91,
+    }
+}
+
 impl Studio {
     fn msg(&self, s: &str) {
         self.status.set_text(s);
@@ -239,6 +303,30 @@ impl Studio {
                     .map(|s| i18n::in_language(&p.language, s).to_owned())
                     .collect();
             }
+            if matches!(k, 24 | 25 | 28) {
+                let matching = p
+                    .variables
+                    .iter()
+                    .find(|v| k != 28 || v.kind == app_data::ValueKind::List)
+                    .map(|v| v.name.clone());
+                if let Some(name) = matching {
+                    page.nodes[i].config.variable = name;
+                } else if k == 28 {
+                    let mut name = "records".to_owned();
+                    let mut suffix = 2;
+                    while p.variables.iter().any(|v| v.name == name) {
+                        name = format!("records_{suffix}");
+                        suffix += 1;
+                    }
+                    p.variables.push(app_data::Variable {
+                        name: name.clone(),
+                        kind: app_data::ValueKind::List,
+                        initial: serde_json::json!([]),
+                        persistent: true,
+                    });
+                    page.nodes[i].config.variable = name;
+                }
+            }
             self.sel.set(Some(i));
             self.scroll
                 .vadjustment()
@@ -276,6 +364,16 @@ impl Studio {
                 tr("Название схемы"),
                 &page.name,
                 move |p, v| p.pages[j].name = v,
+            );
+            let studio = self.clone();
+            button(
+                panel,
+                "document-properties-symbolic",
+                tr("Application variables"),
+                tr("Define data and choose what is saved"),
+                move || {
+                    studio.variables();
+                },
             );
             self.page_configuration(j);
             if p.pages.len() > 1 {
@@ -424,13 +522,20 @@ impl Studio {
         panel.append(&gtk::Separator::new(Horizontal));
         panel.append(&label(tr("СВЯЗИ"), "caption-heading"));
         self.connection_picker(j, i, page);
-        for (idx, &(a, b)) in page.links.iter().enumerate() {
+        for (idx, edge) in page.links.iter().enumerate() {
+            let (a, b) = (edge.from, edge.to);
             if a == i || b == i {
                 let u = self.clone();
                 button(
                     panel,
                     "edit-delete-symbolic",
-                    &format!("{} → {}", a + 1, b + 1),
+                    &format!(
+                        "{} {} → {} {}",
+                        a + 1,
+                        tr(edge.outlet.label()),
+                        b + 1,
+                        tr(edge.inlet.label())
+                    ),
                     tr("Разорвать связь"),
                     move || {
                         u.edit(|p| {
@@ -480,19 +585,27 @@ impl Studio {
             self.msg(tr("Выберите блок в библиотеке слева"));
             return;
         };
-        if let Some(a) = self.port.take() {
+        if let Some(output) = output_at(n, x, y) {
+            self.select(Some(i));
+            self.port.set(Some((i, output)));
+            self.canvas.queue_draw();
+            self.msg(&i18n::format(
+                "Output {} selected. Choose an input port; click the background to cancel.",
+                &[tr(output.label())],
+            ));
+            return;
+        }
+        if let Some((from, output)) = self.port.take() {
+            let input = input_at(n, x, y).unwrap_or_else(|| default_inlet(n.kind));
             let mut result = Ok(());
-            self.edit(|p| result = p.pages[j].connect(a, i));
+            self.edit(|p| result = p.pages[j].connect_ports(from, output, i, input));
             self.msg(&result.err().unwrap_or_else(|| tr("Связь добавлена").into()));
             self.select(Some(i));
             return;
         }
         self.select(Some(i));
-        if x >= n.x + 174. && block_source(n.kind) {
-            self.port.set(Some(i));
-            self.msg(tr(
-                "Выберите блок-получатель • Щелчок по фону отменяет связь",
-            ))
+        if input_at(n, x, y).is_some() {
+            self.msg(tr("Choose an output port, then an input port."));
         } else {
             self.drag.replace(Some((p, i)));
         }
@@ -547,10 +660,12 @@ impl Studio {
         }
         let p = self.p.borrow();
         let page = &p.pages[self.page.get()];
-        for &(a, b) in &page.links {
+        for edge in &page.links {
+            let (a, b) = (edge.from, edge.to);
             let (l, r) = (&page.nodes[a], &page.nodes[b]);
-            let (x, y, u, v) = (l.x + 192., l.y + 44., r.x, r.y + 44.);
-            color(0x9383ff);
+            let (x, y) = output_port_position(l, edge.outlet);
+            let (u, v) = input_port_position(r, edge.inlet);
+            color(outlet_color(edge.outlet));
             c.set_line_width(2.5);
             c.move_to(x, y);
             if x >= u && (y - v).abs() > 110. {
@@ -629,24 +744,55 @@ impl Studio {
             txt(x + 15., y + 28., tr(BLOCKS[n.kind]), 14., true);
             color(0x939bb1);
             txt(x + 156., y + 28., &format!("#{}", i + 1), 11., false);
+            let inputs = block_inlets(n.kind);
+            let outputs = block_outlets(n.kind);
+            let content_left = if inputs.len() > 1 { 56. } else { 14. };
+            let content_right = if outputs.len() > 1 { 60. } else { 14. };
+            let content_width = 192. - content_left - content_right;
             color(0x303647);
-            rect(x + 14., y + 42., 164., 32., 6.);
+            rect(x + content_left, y + 42., content_width, 32., 6.);
             let _ = c.fill();
             color(0xe6e9f3);
             let _ = c.save();
-            c.rectangle(x + 16., y + 42., 157., 32.);
+            c.rectangle(x + content_left + 2., y + 42., content_width - 7., 32.);
             c.clip();
-            txt(x + 22., y + 63., &n.text, 13., false);
+            txt(x + content_left + 8., y + 63., &n.text, 13., false);
             let _ = c.restore();
-            for (xx, yes) in [(x, block_target(n.kind)), (x + 192., block_source(n.kind))] {
-                if yes {
-                    color(if self.port.get() == Some(i) {
-                        0xffffff
-                    } else {
-                        accent
-                    });
-                    c.arc(xx, y + 44., 6., 0., 6.29);
-                    let _ = c.fill();
+            for &input in inputs {
+                let (port_x, port_y) = input_port_position(n, input);
+                color(accent);
+                c.new_sub_path();
+                c.arc(port_x, port_y, 6., 0., std::f64::consts::TAU);
+                let _ = c.fill();
+                if inputs.len() > 1 {
+                    color(0xc6cede);
+                    txt(x + 11., port_y + 3.5, tr(input.label()), 10., true);
+                }
+            }
+            for &output in outputs {
+                let (port_x, port_y) = output_port_position(n, output);
+                color(if self.port.get() == Some((i, output)) {
+                    0xffffff
+                } else {
+                    outlet_color(output)
+                });
+                c.new_sub_path();
+                c.arc(port_x, port_y, 6., 0., std::f64::consts::TAU);
+                let _ = c.fill();
+                if outputs.len() > 1 {
+                    color(outlet_color(output));
+                    c.select_font_face(
+                        "Sans",
+                        gtk::cairo::FontSlant::Normal,
+                        gtk::cairo::FontWeight::Bold,
+                    );
+                    c.set_font_size(10.);
+                    let text = tr(output.label());
+                    let width = c
+                        .text_extents(text)
+                        .map(|extent| extent.x_advance())
+                        .unwrap_or(42.);
+                    txt(x + 181. - width, port_y + 3.5, text, 10., true);
                 }
             }
         }
@@ -1055,9 +1201,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     header.pack_end(&right);
     let brand = label("Forma", "brand");
     left.append(&brand);
-    let mut p = Project::new(1, false);
-    p.pages = vec![templates::create(0, i18n::language())];
-    p.name = p.pages[0].name.clone();
+    let p = templates::create_project(10, i18n::language());
     let u = Rc::new(Studio {
         app: app.clone(),
         session: studio_release::Session::new(),
@@ -1186,6 +1330,16 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     );
     nav.append(&u.pages);
     nav.append(&gtk::Separator::new(Horizontal));
+    act!(
+        &nav,
+        "document-properties",
+        tr("Variables"),
+        tr("Application variables"),
+        a,
+        {
+            a.variables();
+        }
+    );
     u.block_library(&nav);
     let mid = Panel::new(Vertical, 0);
     mid.set_hexpand(true);
@@ -1341,6 +1495,14 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
     kind.set_selected(2);
     controls
         .iter()
+        .find(|w| w.widget_name() == "template-0")
+        .unwrap()
+        .clone()
+        .downcast::<gtk::Button>()
+        .unwrap()
+        .emit_clicked();
+    controls
+        .iter()
         .find(|w| w.widget_name() == "create-template")
         .unwrap()
         .clone()
@@ -1429,7 +1591,7 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
     assert_eq!(u.p.borrow().pages[0].nodes[0].text, "Проверка");
     u.start(240., 188.);
     u.start(280., 60.);
-    assert_eq!(u.p.borrow().pages[0].links, [(0, 1)]);
+    assert_eq!(u.p.borrow().pages[0].links, [Connection::new(0, 1)]);
     u.history(false);
     assert!(u.p.borrow().pages[0].links.is_empty());
     u.history(true);
@@ -1461,6 +1623,8 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
     assert!(labels.iter().any(|l| l.text() == "Проверка"));
     studio_release::verify_release(&u);
     feature_checks::run(&u);
+    data_checks::run(&u);
+    editor_data_checks::run(&u);
     verify_customization(&u);
     u.reset(Project::new(1, true), None);
     u.edit(|p| {
@@ -1478,6 +1642,9 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
             p.pages.push(Page::template(kind))
         }
         p.pages.push(feature_checks::export_page());
+        let mut tasks = templates::create(10, &p.language);
+        templates::attach_variables(10, p, &mut tasks);
+        p.pages.push(tasks);
     });
     u.select(Some(0));
     let dir = std::env::current_dir()
@@ -1540,7 +1707,9 @@ fn verify_customization(studio: &Ui) {
     assert!(descendants(&rendered).iter().any(|w| w.is::<gtk::Image>()));
     assert_eq!(rendered.width_request(), 200);
     let p = Project {
-        version: 5,
+        version: 6,
+        data_id: app_data::new_data_id(),
+        variables: vec![],
         language: i18n::language().into(),
         name: "Проверка кода".into(),
         kind: 1,

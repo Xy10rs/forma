@@ -3,6 +3,7 @@ mod build;
 mod cli;
 mod customize;
 mod diagnostics;
+mod feature_checks;
 mod i18n;
 mod jobs;
 mod model;
@@ -10,7 +11,10 @@ mod project_store;
 mod runtime;
 mod scripting;
 mod studio_release;
+mod studio_tools;
+mod templates;
 mod toolchain;
+mod workflow;
 use crate::i18n::tr;
 use gtk::{
     Box as Panel,
@@ -50,6 +54,7 @@ struct Studio {
     busy: Cell<bool>,
     scroll: gtk::ScrolledWindow,
     drag: RefCell<Option<(Project, usize)>>,
+    clipboard: RefCell<Option<Page>>,
 }
 fn clear(b: &Panel) {
     while let Some(w) = b.first_child() {
@@ -85,34 +90,6 @@ fn padded(b: &impl IsA<gtk::Widget>, n: i32) {
     b.set_margin_top(n);
     b.set_margin_bottom(n)
 }
-const ICONS: [&str; 12] = [
-    "media-playback-start-symbolic",
-    "input-mouse-symbolic",
-    "format-text-bold-symbolic",
-    "document-save-symbolic",
-    "go-next-symbolic",
-    "alarm-symbolic",
-    "network-wireless-symbolic",
-    "object-select-symbolic",
-    "preferences-system-notifications-symbolic",
-    "edit-select-all-symbolic",
-    "utilities-terminal-symbolic",
-    "applications-engineering-symbolic",
-];
-const HELP: [&str; 12] = [
-    "Передаёт значение один раз при открытии окна.",
-    "При нажатии передаёт надпись кнопки.",
-    "Показывает начальную надпись или последнее полученное значение.",
-    "При получении сигнала отправляет своё значение.",
-    "Пропускает только точное совпадение с указанным значением.",
-    "Передаёт местное время при изменении показаний.",
-    "Отправляет «В сети» или «Нет сети» при запуске и изменении доступности сети.",
-    "Передаёт «Да» при включении и «Нет» при выключении.",
-    "В сборке отправляет системное уведомление. В просмотре показывает сообщение в окне.",
-    "При нажатии Enter передаёт введённый текст по исходящим связям.",
-    "Исполняет Python-код. Получает текст через stdin, отправляет stdout.",
-    "Компилирует и исполняет Rust-код. Получает stdin, отправляет stdout.",
-];
 impl Studio {
     fn msg(&self, s: &str) {
         self.status.set_text(s);
@@ -131,6 +108,9 @@ impl Studio {
         self.update()
     }
     fn edit(&self, f: impl FnOnce(&mut Project)) {
+        if let Some((before_drag, _)) = self.drag.take() {
+            self.remember(before_drag);
+        }
         let old = self.p.borrow().clone();
         f(&mut self.p.borrow_mut());
         self.remember(old)
@@ -155,6 +135,9 @@ impl Studio {
         self.inspect()
     }
     fn history(self: &Ui, redo: bool) {
+        if let Some((before_drag, _)) = self.drag.take() {
+            self.remember(before_drag);
+        }
         let (a, b) = if redo {
             (&self.future, &self.past)
         } else {
@@ -250,6 +233,12 @@ impl Studio {
                 }
             }
             let i = page.add(k, pos.0, pos.1, i18n::in_language(&p.language, DEFAULT[k]));
+            if k == 19 {
+                page.nodes[i].config.options = ["Option 1", "Option 2", "Option 3"]
+                    .iter()
+                    .map(|s| i18n::in_language(&p.language, s).to_owned())
+                    .collect();
+            }
             self.sel.set(Some(i));
             self.scroll
                 .vadjustment()
@@ -266,7 +255,7 @@ impl Studio {
         self.props.append(&label(tr(name), "dim-label"));
         let e = gtk::Entry::new();
         e.set_text(value);
-        e.set_max_length(120);
+        e.set_max_length(0);
         let u = self.clone();
         e.connect_changed(move |e| {
             u.edit(|p| f(p, e.text().to_string()));
@@ -288,6 +277,7 @@ impl Studio {
                 &page.name,
                 move |p, v| p.pages[j].name = v,
             );
+            self.page_configuration(j);
             if p.pages.len() > 1 {
                 let u = self.clone();
                 button(
@@ -316,7 +306,7 @@ impl Studio {
         };
         let n = &page.nodes[i];
         panel.append(&label(tr(BLOCKS[n.kind]), "title-3"));
-        let h = label(tr(HELP[n.kind]), "dim-label");
+        let h = label(tr(block_help(n.kind)), "dim-label");
         h.set_wrap(true);
         h.set_max_width_chars(23);
         panel.append(&h);
@@ -351,12 +341,13 @@ impl Studio {
                 move || u.code_editor(j, i),
             );
         }
+        self.block_configuration(j, i, n);
         self.field(
             tr("Группа перемещения"),
             &n.group,
             move |p, v| p.pages[j].nodes[i].group = v,
         );
-        if matches!(n.kind, 1 | 2 | 7 | 8 | 9) {
+        if block_visible(n.kind) {
             panel.append(&label(tr("В окне приложения"), "heading"));
             for (name, value) in [
                 ("Слева", n.layout.left),
@@ -432,6 +423,7 @@ impl Studio {
         }
         panel.append(&gtk::Separator::new(Horizontal));
         panel.append(&label(tr("СВЯЗИ"), "caption-heading"));
+        self.connection_picker(j, i, page);
         for (idx, &(a, b)) in page.links.iter().enumerate() {
             if a == i || b == i {
                 let u = self.clone();
@@ -463,7 +455,7 @@ impl Studio {
         .add_css_class("error")
     }
     fn zoom(&self, v: f64) {
-        let z = v.clamp(0.5, 2.);
+        let z = v.clamp(0.05, 2.);
         self.zoom.set(z);
         self.scale.set_text(&format!("{:.0} %", z * 100.));
         self.canvas.set_content_width((4000. * z) as i32);
@@ -496,7 +488,7 @@ impl Studio {
             return;
         }
         self.select(Some(i));
-        if x >= n.x + 174. && ![2, 8].contains(&n.kind) {
+        if x >= n.x + 174. && block_source(n.kind) {
             self.port.set(Some(i));
             self.msg(tr(
                 "Выберите блок-получатель • Щелчок по фону отменяет связь",
@@ -577,10 +569,15 @@ impl Studio {
         }
         for (i, n) in page.nodes.iter().enumerate() {
             let (x, y) = (n.x, n.y);
-            let accent = [
-                0x67daca, 0x74baff, 0x6ee0bf, 0xc09bff, 0xf7bf74, 0xf5a782, 0xf5a782, 0x74baff,
-                0x6ee0bf, 0x74baff, 0xeacb6d, 0xe7a179,
-            ][n.kind];
+            let accent = match n.kind {
+                0 => 0x67daca,
+                1 | 7 | 9 | 18 | 19 | 21 => 0x74baff,
+                2 | 8 | 20 | 23 => 0x6ee0bf,
+                4 | 15 => 0xf7bf74,
+                5 | 6 | 17 => 0xf5a782,
+                10 | 11 => 0xeacb6d,
+                _ => 0xc09bff,
+            };
             let rect = |x: f64, y: f64, w: f64, h: f64, r: f64| {
                 c.new_sub_path();
                 for (a, b, t) in [
@@ -641,10 +638,7 @@ impl Studio {
             c.clip();
             txt(x + 22., y + 63., &n.text, 13., false);
             let _ = c.restore();
-            for (xx, yes) in [
-                (x, [2, 3, 4, 8, 10, 11].contains(&n.kind)),
-                (x + 192., ![2, 8].contains(&n.kind)),
-            ] {
+            for (xx, yes) in [(x, block_target(n.kind)), (x + 192., block_source(n.kind))] {
                 if yes {
                     color(if self.port.get() == Some(i) {
                         0xffffff
@@ -658,6 +652,7 @@ impl Studio {
         }
     }
     fn reset(self: &Ui, p: Project, path: Option<PathBuf>) {
+        self.drag.replace(None);
         self.saved.replace(path.as_ref().map(|_| p.clone()));
         self.path.replace(path);
         self.p.replace(p);
@@ -666,6 +661,7 @@ impl Studio {
         self.port.set(None);
         self.past.borrow_mut().clear();
         self.future.borrow_mut().clear();
+        self.zoom(1.);
         self.home();
         self.refresh();
         self.after_reset();
@@ -675,57 +671,7 @@ impl Studio {
         self.confirm_changes(f);
     }
     fn create(self: &Ui) -> gtk::Window {
-        let d = gtk::Window::builder()
-            .transient_for(&self.w)
-            .modal(true)
-            .title(tr("Новый проект"))
-            .default_width(420)
-            .build();
-        let b = Panel::new(Vertical, 12);
-        padded(&b, 24);
-        d.set_child(Some(&b));
-        b.append(&label(tr("Что создадим?"), "title-1"));
-        let kind = gtk::DropDown::from_strings(&TYPES.map(tr));
-        kind.set_selected(1);
-        b.append(&kind);
-        let template = gtk::CheckButton::with_label(tr("Начать с шаблона"));
-        template.set_active(true);
-        b.append(&template);
-        let hint = label("", "dim-label");
-        hint.set_wrap(true);
-        b.append(&hint);
-        let update = move |k: &gtk::DropDown| {
-            hint.set_text(
-                [
-                    tr("Аврора • Рабочий стол с часами и статусом сети"),
-                    tr("Приветствие • Кнопка меняет текст через состояние"),
-                    tr("Часы • Текущее время с секундами"),
-                    tr("Монитор сети • Системные уведомления"),
-                ][k.selected() as usize],
-            )
-        };
-        update(&kind);
-        kind.connect_selected_notify(update);
-        let u = self.clone();
-        let weak = d.downgrade();
-        button(
-            &b,
-            "list-add-symbolic",
-            tr("Создать"),
-            tr("Создать проект"),
-            move || {
-                let k = kind.selected() as usize;
-                let t = template.is_active();
-                if let Some(d) = weak.upgrade() {
-                    d.close()
-                }
-                let v = u.clone();
-                u.confirm(move || v.reset(Project::new(k, t), None))
-            },
-        )
-        .add_css_class("primary");
-        d.present();
-        d
+        self.gallery(false)
     }
     fn file(self: &Ui, save: bool) {
         self.choose_file(save, None);
@@ -736,6 +682,9 @@ impl Studio {
         }
     }
     fn output(self: &Ui, mode: u8) {
+        if !self.valid_snapshot() {
+            return;
+        }
         if self.busy.get() {
             self.msg(tr("Дождитесь завершения сборки"));
             return;
@@ -885,70 +834,7 @@ impl Studio {
         window.present();
     }
     fn add_scheme(self: &Ui) {
-        if self.p.borrow().pages.len() >= 128 {
-            self.msg(tr("This project has reached its graph limit."));
-            return;
-        }
-        let window = gtk::Window::builder()
-            .title(tr("Добавить схему"))
-            .transient_for(&self.w)
-            .modal(true)
-            .default_width(430)
-            .build();
-        let body = Panel::new(Vertical, 12);
-        padded(&body, 20);
-        window.set_child(Some(&body));
-        let dropdown = gtk::DropDown::from_strings(&SCHEME_NAMES.map(tr));
-        body.append(&dropdown);
-        let description = label(tr(SCHEME_HELP[0]), "dim-label");
-        description.set_wrap(true);
-        body.append(&description);
-        dropdown.connect_selected_notify(move |d| {
-            description.set_text(tr(SCHEME_HELP[d.selected() as usize]))
-        });
-        let name = gtk::Entry::new();
-        name.set_placeholder_text(Some(tr("Название схемы — необязательно")));
-        name.set_max_length(120);
-        body.append(&name);
-        let studio = self.clone();
-        let weak = window.downgrade();
-        button(
-            &body,
-            "list-add-symbolic",
-            tr("Добавить"),
-            tr("Добавить выбранную схему"),
-            move || {
-                let mut scheme =
-                    Page::template_in(dropdown.selected() as usize, &studio.p.borrow().language);
-                if studio
-                    .p
-                    .borrow()
-                    .pages
-                    .iter()
-                    .map(|page| page.nodes.len())
-                    .sum::<usize>()
-                    + scheme.nodes.len()
-                    > 10_000
-                {
-                    studio.msg(tr("This graph has reached its block limit."));
-                    return;
-                }
-                if !name.text().trim().is_empty() {
-                    scheme.name = name.text().to_string();
-                }
-                studio.edit(|p| {
-                    studio.page.set(p.pages.len());
-                    p.pages.push(scheme)
-                });
-                studio.select(None);
-                studio.sidebar();
-                studio.home();
-                if let Some(w) = weak.upgrade() {
-                    w.close()
-                }
-            },
-        );
-        window.present();
+        self.gallery(true);
     }
 
     fn layout_editor(self: &Ui) -> gtk::Window {
@@ -1036,7 +922,7 @@ impl Studio {
             })
         };
         for (index, node) in draft.borrow().nodes.iter().enumerate() {
-            if !matches!(node.kind, 1 | 2 | 7 | 8 | 9) {
+            if !block_visible(node.kind) {
                 continue;
             }
             let item = appearance::widget(node);
@@ -1169,7 +1055,9 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     header.pack_end(&right);
     let brand = label("Forma", "brand");
     left.append(&brand);
-    let p = Project::new(1, true);
+    let mut p = Project::new(1, false);
+    p.pages = vec![templates::create(0, i18n::language())];
+    p.name = p.pages[0].name.clone();
     let u = Rc::new(Studio {
         app: app.clone(),
         session: studio_release::Session::new(),
@@ -1177,7 +1065,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         saved: RefCell::new(Some(p.clone())),
         p: RefCell::new(p),
         page: Cell::new(0),
-        sel: Cell::new(Some(1)),
+        sel: Cell::new(Some(2)),
         port: Cell::new(None),
         past: Default::default(),
         future: Default::default(),
@@ -1196,6 +1084,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         busy: Cell::new(false),
         scroll: gtk::ScrolledWindow::new(),
         drag: Default::default(),
+        clipboard: Default::default(),
     });
     u.title.set_ellipsize(gtk::pango::EllipsizeMode::End);
     u.title.set_max_width_chars(28);
@@ -1296,19 +1185,8 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         a.add_scheme()
     );
     nav.append(&u.pages);
-    for (title, indices) in [
-        (tr("ИНТЕРФЕЙС"), vec![1, 2, 7, 9]),
-        (tr("ЛОГИКА"), vec![0, 3, 4, 10, 11]),
-        (tr("СЕРВИСЫ"), vec![5, 6, 8]),
-    ] {
-        let l = label(title, "section");
-        l.set_margin_top(18);
-        nav.append(&l);
-        for k in indices {
-            let a = u.clone();
-            button(&nav, ICONS[k], tr(BLOCKS[k]), tr(HELP[k]), move || a.add(k));
-        }
-    }
+    nav.append(&gtk::Separator::new(Horizontal));
+    u.block_library(&nav);
     let mid = Panel::new(Vertical, 0);
     mid.set_hexpand(true);
     body.append(&mid);
@@ -1318,6 +1196,46 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     let name = label(tr("Редактор схем"), "heading");
     name.set_hexpand(true);
     tools.append(&name);
+    act!(
+        &tools,
+        "edit-find",
+        "",
+        tr("Find in project"),
+        a,
+        a.find_blocks()
+    );
+    act!(
+        &tools,
+        "view-list",
+        "",
+        tr("Workflow outline"),
+        a,
+        a.outline()
+    );
+    act!(
+        &tools,
+        "object-flip-horizontal",
+        "",
+        tr("Arrange graph"),
+        a,
+        a.arrange_graph()
+    );
+    act!(
+        &tools,
+        "emblem-ok",
+        "",
+        tr("Check project"),
+        a,
+        a.validate_project()
+    );
+    act!(
+        &tools,
+        "utilities-terminal",
+        "",
+        tr("Debug preview"),
+        a,
+        a.debug_checked()
+    );
     let grid = gtk::ToggleButton::new();
     grid.set_icon_name("view-grid-symbolic");
     grid.set_tooltip_text(Some(tr("Сетка и привязка")));
@@ -1347,14 +1265,11 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     );
     act!(
         &tools,
-        "zoom-original",
+        "zoom-fit-best",
         "",
-        tr("Сбросить вид"),
+        tr("Fit graph"),
         a,
-        {
-            a.zoom(1.);
-            a.home()
-        }
+        a.fit_graph()
     );
     u.scroll.set_vexpand(true);
     mid.append(&u.scroll);
@@ -1401,33 +1316,48 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     u.refresh();
     w.present();
     studio_release::startup(&u, initial_file);
+    let initial = u.clone();
+    glib::idle_add_local_once(move || initial.fit_graph());
     if std::env::var_os("FORMA_TEST").is_some() {
+        if let Ok(mode) = std::env::var("FORMA_CAPTURE") {
+            glib::timeout_add_local_once(Duration::from_millis(300), move || {
+                feature_checks::capture(&u, &mode)
+            });
+            return;
+        }
         glib::timeout_add_local_once(Duration::from_millis(550), move || smoke(u, drag));
     }
 }
 fn smoke(u: Ui, drag: gtk::GestureDrag) {
     let dialog = u.create();
-    let panel = dialog.child().unwrap();
-    let kind = panel
-        .first_child()
+    let controls = descendants(dialog.upcast_ref());
+    let kind = controls
+        .iter()
+        .find(|w| w.widget_name() == "create-kind")
         .unwrap()
-        .next_sibling()
-        .unwrap()
+        .clone()
         .downcast::<gtk::DropDown>()
         .unwrap();
     kind.set_selected(2);
-    panel
-        .last_child()
+    controls
+        .iter()
+        .find(|w| w.widget_name() == "create-template")
         .unwrap()
+        .clone()
         .downcast::<gtk::Button>()
         .unwrap()
         .emit_clicked();
-    assert_eq!(*u.p.borrow(), Project::new(2, true));
+    assert_eq!(u.p.borrow().kind, 2);
+    assert_eq!(
+        u.p.borrow().pages[0],
+        templates::create(0, i18n::language())
+    );
     for k in [0, 2, 3] {
         let preview = runtime::preview(&u.app, &Project::new(k, true), false);
         glib::timeout_add_local_once(Duration::from_millis(400), move || preview.close());
     }
     u.reset(Project::new(1, false), None);
+    u.zoom(1.);
     u.add(1);
     u.add(2);
     drag.emit_by_name::<()>("drag-begin", &[&70f64, &60f64]);
@@ -1530,6 +1460,7 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
     btn.unwrap().emit_clicked();
     assert!(labels.iter().any(|l| l.text() == "Проверка"));
     studio_release::verify_release(&u);
+    feature_checks::run(&u);
     verify_customization(&u);
     u.reset(Project::new(1, true), None);
     u.edit(|p| {
@@ -1546,6 +1477,7 @@ fn smoke(u: Ui, drag: gtk::GestureDrag) {
         for kind in 2..SCHEME_NAMES.len() {
             p.pages.push(Page::template(kind))
         }
+        p.pages.push(feature_checks::export_page());
     });
     u.select(Some(0));
     let dir = std::env::current_dir()
@@ -1608,7 +1540,7 @@ fn verify_customization(studio: &Ui) {
     assert!(descendants(&rendered).iter().any(|w| w.is::<gtk::Image>()));
     assert_eq!(rendered.width_request(), 200);
     let p = Project {
-        version: 4,
+        version: 5,
         language: i18n::language().into(),
         name: "Проверка кода".into(),
         kind: 1,

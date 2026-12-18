@@ -22,6 +22,9 @@ pub struct Page {
     pub name: String,
     pub nodes: Vec<Node>,
     pub links: Vec<(usize, usize)>,
+    /// 0 keeps explicit positions; 1 and 2 arrange widgets in a resizable box.
+    #[serde(default)]
+    pub layout_mode: usize,
 }
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Node {
@@ -36,6 +39,112 @@ pub struct Node {
     pub appearance: Appearance,
     #[serde(default)]
     pub code: String,
+    #[serde(default)]
+    pub config: BlockConfig,
+}
+#[derive(Clone, Serialize, Deserialize, Debug, PartialEq)]
+#[serde(default)]
+pub struct BlockConfig {
+    pub operation: String,
+    pub number: f64,
+    pub minimum: f64,
+    pub maximum: f64,
+    pub step: f64,
+    pub delay_ms: u32,
+    pub options: Vec<String>,
+    pub max_items: usize,
+}
+impl Default for BlockConfig {
+    fn default() -> Self {
+        Self {
+            operation: "trim".into(),
+            number: 1.,
+            minimum: 0.,
+            maximum: 100.,
+            step: 1.,
+            delay_ms: 500,
+            options: vec!["Option 1".into(), "Option 2".into(), "Option 3".into()],
+            max_items: 100,
+        }
+    }
+}
+impl BlockConfig {
+    pub fn for_kind(kind: usize) -> Self {
+        Self {
+            operation: match kind {
+                14 => "add",
+                15 => "contains",
+                _ => "trim",
+            }
+            .into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// Shared by file validation and the editor's live problem inspector.
+pub fn configuration_error(node: &Node) -> Option<&'static str> {
+    let config = &node.config;
+    if ![config.number, config.minimum, config.maximum, config.step]
+        .iter()
+        .all(|value| value.is_finite())
+    {
+        return Some("Block numbers must be finite.");
+    }
+    if config.operation.len() > 32 {
+        return Some("The operation name is too long.");
+    }
+    if config.delay_ms > 60_000 {
+        return Some("Delay must be between 0 and 60000 milliseconds.");
+    }
+    if !(1..=1000).contains(&config.max_items) {
+        return Some("List capacity must be between 1 and 1000.");
+    }
+    if config.options.len() > 256
+        || config.options.iter().any(|option| option.len() > 4096)
+        || config.options.iter().map(String::len).sum::<usize>() > 256 * 1024
+    {
+        return Some("Dropdown options exceed the supported size.");
+    }
+    if matches!(node.kind, 18 | 20)
+        && (config.minimum >= config.maximum
+            || config.minimum.abs() > 1e12
+            || config.maximum.abs() > 1e12)
+    {
+        return Some("Minimum must be below Maximum, with both between -1e12 and 1e12.");
+    }
+    if matches!(node.kind, 16 | 18) && config.step <= 0. {
+        return Some("Step must be greater than zero.");
+    }
+    if node.kind == 19 && config.options.is_empty() {
+        return Some("A dropdown needs at least one option.");
+    }
+    if node.kind == 12
+        && ![
+            "trim",
+            "uppercase",
+            "lowercase",
+            "reverse",
+            "length",
+            "words",
+        ]
+        .contains(&config.operation.as_str())
+    {
+        return Some("Unknown text operation.");
+    }
+    if node.kind == 14
+        && !["add", "subtract", "multiply", "divide", "round", "abs"]
+            .contains(&config.operation.as_str())
+    {
+        return Some("Unknown math operation.");
+    }
+    if node.kind == 15 && !["contains", "not_contains"].contains(&config.operation.as_str()) {
+        return Some("Unknown filter operation.");
+    }
+    if node.kind == 22 && !node.text.is_empty() && !node.text.starts_with('/') {
+        return Some("A JSON Pointer must be empty or start with a slash.");
+    }
+    None
 }
 #[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq)]
 pub struct Layout {
@@ -92,7 +201,7 @@ pub fn valid_color(value: &str) -> bool {
 pub const PYTHON_CODE: &str = "import sys\nvalue = sys.stdin.read()\nprint(value.upper())\n";
 pub const RUST_CODE: &str = "use std::io::{self, Read};\nfn main() {\n    let mut value = String::new();\n    io::stdin().read_to_string(&mut value).unwrap();\n    println!(\"{}\", value.to_uppercase());\n}\n";
 pub const TYPES: [&str; 4] = ["Оболочка", "Приложение", "Виджет", "Расширение"];
-pub const BLOCKS: [&str; 12] = [
+pub const BLOCKS: [&str; 24] = [
     "При открытии",
     "Кнопка",
     "Текст",
@@ -105,8 +214,20 @@ pub const BLOCKS: [&str; 12] = [
     "Поле ввода",
     "Python",
     "Rust",
+    "Transform text",
+    "Format text",
+    "Math",
+    "Contains",
+    "Counter",
+    "Delay",
+    "Slider",
+    "Dropdown",
+    "Progress",
+    "Multiline input",
+    "JSON field",
+    "List",
 ];
-pub const DEFAULT: [&str; 12] = [
+pub const DEFAULT: [&str; 24] = [
     "Старт",
     "Нажать",
     "Привет!",
@@ -119,10 +240,256 @@ pub const DEFAULT: [&str; 12] = [
     "Введите текст",
     "Python-обработка",
     "Rust-обработка",
+    "Transform text",
+    "Result: {value}",
+    "Math",
+    "hello",
+    "Counter",
+    "Delay",
+    "Value",
+    "Choose an option",
+    "Progress",
+    "Enter text",
+    "/name",
+    "Items",
 ];
+pub fn block_source(kind: usize) -> bool {
+    matches!(kind, 0 | 1 | 3..=7 | 9..=19 | 21 | 22)
+}
+pub fn block_target(kind: usize) -> bool {
+    matches!(kind, 2..=4 | 8 | 10..=17 | 20 | 22 | 23)
+}
+pub fn block_visible(kind: usize) -> bool {
+    matches!(kind, 1 | 2 | 7..=9 | 18..=21 | 23)
+}
+pub fn block_icon(kind: usize) -> &'static str {
+    const ICONS: [&str; 24] = [
+        "media-playback-start-symbolic",
+        "input-mouse-symbolic",
+        "format-text-bold-symbolic",
+        "document-save-symbolic",
+        "go-next-symbolic",
+        "alarm-symbolic",
+        "network-wireless-symbolic",
+        "object-select-symbolic",
+        "preferences-system-notifications-symbolic",
+        "edit-select-all-symbolic",
+        "utilities-terminal-symbolic",
+        "applications-engineering-symbolic",
+        "edit-find-replace-symbolic",
+        "format-text-italic-symbolic",
+        "accessories-calculator-symbolic",
+        "edit-find-symbolic",
+        "list-add-symbolic",
+        "appointment-soon-symbolic",
+        "preferences-system-symbolic",
+        "pan-down-symbolic",
+        "view-continuous-symbolic",
+        "text-x-generic-symbolic",
+        "folder-open-symbolic",
+        "view-list-symbolic",
+    ];
+    ICONS
+        .get(kind)
+        .copied()
+        .unwrap_or("application-x-executable-symbolic")
+}
+pub fn block_help(kind: usize) -> &'static str {
+    const HELP: [&str; 24] = [
+        "Передаёт значение один раз при открытии окна.",
+        "При нажатии передаёт надпись кнопки.",
+        "Показывает начальную надпись или последнее полученное значение.",
+        "При получении сигнала отправляет своё значение.",
+        "Пропускает только точное совпадение с указанным значением.",
+        "Передаёт местное время при изменении показаний.",
+        "Отправляет «В сети» или «Нет сети» при запуске и изменении доступности сети.",
+        "Передаёт «Да» при включении и «Нет» при выключении.",
+        "В сборке отправляет системное уведомление. В просмотре показывает сообщение в окне.",
+        "При нажатии Enter передаёт введённый текст по исходящим связям.",
+        "Исполняет Python-код. Получает текст через stdin, отправляет stdout.",
+        "Компилирует и исполняет Rust-код. Получает stdin, отправляет stdout.",
+        "Trim, change case, reverse, count characters or count words without code.",
+        "Replace every {value} in the text with the incoming value.",
+        "Apply an operation to an incoming number. Invalid numbers and division by zero stop this branch.",
+        "Pass a value only when it contains the text, or when it does not contain it.",
+        "Start at Minimum, add Step for each event, and emit the count. The value reset starts again at Minimum.",
+        "Forward each value after the configured delay. At most 32 delayed events may be pending per graph.",
+        "Choose a number with a slider. Emits its initial value and every change.",
+        "Choose an item from a list. Emits its initial selection and every change.",
+        "Show a numeric value as a progress bar between Minimum and Maximum.",
+        "Write several lines and press Send to emit the text.",
+        "Read a JSON Pointer such as /user/name or /items/0. An empty pointer selects the whole JSON value.",
+        "Append incoming values to a visible list. Send clear or press Clear to empty it. Keeps the most recent configured number of items.",
+    ];
+    HELP.get(kind).copied().unwrap_or("")
+}
+
+pub const MAX_SIGNAL_BYTES: usize = 1024 * 1024;
+pub const MAX_EVENT_BYTES: usize = 16 * 1024 * 1024;
+#[derive(Default)]
+pub struct GraphState {
+    counters: std::collections::BTreeMap<usize, f64>,
+}
+#[derive(Debug, PartialEq)]
+pub enum FlowEvent {
+    Value(usize, String),
+    Processed(usize, String),
+    Filtered(usize),
+    Delay(usize, String, u32),
+    Error(usize, String),
+}
+
+fn reserve_event(
+    bytes: &mut usize,
+    cost: usize,
+    index: usize,
+    events: &mut Vec<FlowEvent>,
+) -> bool {
+    if cost > MAX_EVENT_BYTES.saturating_sub(*bytes) {
+        events.push(FlowEvent::Error(
+            index,
+            tr("This event exceeds the 16 MiB processing limit. Reduce the value size or fan-out.")
+                .into(),
+        ));
+        false
+    } else {
+        *bytes += cost;
+        true
+    }
+}
+
+pub fn number_text(number: f64) -> String {
+    if number == 0. {
+        "0".into()
+    } else {
+        number.to_string()
+    }
+}
+
+pub fn numeric_range(node: &Node) -> (f64, f64) {
+    let (minimum, maximum) = (node.config.minimum, node.config.maximum);
+    if minimum.is_finite()
+        && maximum.is_finite()
+        && minimum < maximum
+        && minimum.abs() <= 1e12
+        && maximum.abs() <= 1e12
+    {
+        (minimum, maximum)
+    } else {
+        (0., 100.)
+    }
+}
+
+fn signal_number(value: &str) -> Result<f64, String> {
+    value
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .filter(|n| n.is_finite())
+        .ok_or_else(|| tr("Expected a finite number.").into())
+}
+
+fn transform(
+    node: &Node,
+    index: usize,
+    value: &str,
+    state: &mut GraphState,
+) -> Result<Option<String>, String> {
+    let config = &node.config;
+    let result = match node.kind {
+        3 => node.text.clone(),
+        4 => return Ok((value == node.text).then(|| value.into())),
+        12 => match config.operation.as_str() {
+            "trim" => value.trim().into(),
+            "uppercase" => value.to_uppercase(),
+            "lowercase" => value.to_lowercase(),
+            "reverse" => value.chars().rev().collect(),
+            "length" => value.chars().count().to_string(),
+            "words" => value.split_whitespace().count().to_string(),
+            _ => return Err(tr("Unknown text operation.").into()),
+        },
+        13 => {
+            let occurrences = node.text.matches("{value}").count();
+            let size = node
+                .text
+                .len()
+                .saturating_sub(occurrences * 7)
+                .checked_add(
+                    occurrences
+                        .checked_mul(value.len())
+                        .ok_or(tr("Formatted value is too large."))?,
+                )
+                .ok_or(tr("Formatted value is too large."))?;
+            if size > MAX_SIGNAL_BYTES {
+                return Err(tr("Formatted value exceeds the 1 MiB limit.").into());
+            }
+            node.text.replace("{value}", value)
+        }
+        14 => {
+            let input = signal_number(value)?;
+            let result = match config.operation.as_str() {
+                "add" => input + config.number,
+                "subtract" => input - config.number,
+                "multiply" => input * config.number,
+                "divide" if config.number != 0. => input / config.number,
+                "divide" => return Err(tr("Division by zero is not allowed.").into()),
+                "round" => input.round(),
+                "abs" => input.abs(),
+                _ => return Err(tr("Unknown math operation.").into()),
+            };
+            if !result.is_finite() {
+                return Err(tr("The math result is outside the supported numeric range.").into());
+            }
+            number_text(result)
+        }
+        15 => {
+            let contains = value.contains(&node.text);
+            let pass = match config.operation.as_str() {
+                "contains" => contains,
+                "not_contains" => !contains,
+                _ => return Err(tr("Unknown filter operation.").into()),
+            };
+            return Ok(pass.then(|| value.into()));
+        }
+        16 => {
+            let current = state
+                .counters
+                .get(&index)
+                .copied()
+                .unwrap_or(config.minimum);
+            let result = if value.trim().eq_ignore_ascii_case("reset") {
+                config.minimum
+            } else {
+                current + config.step
+            };
+            if !result.is_finite() {
+                return Err(tr("The counter is outside the supported numeric range.").into());
+            }
+            state.counters.insert(index, result);
+            number_text(result)
+        }
+        22 => {
+            let json: serde_json::Value = serde_json::from_str(value)
+                .map_err(|error| crate::i18n::format("Invalid JSON: {}", &[&error.to_string()]))?;
+            let selected = json.pointer(&node.text).ok_or_else(|| {
+                crate::i18n::format("JSON Pointer {} was not found.", &[&node.text])
+            })?;
+            match selected {
+                serde_json::Value::String(text) => text.clone(),
+                other => other.to_string(),
+            }
+        }
+        _ => return Err(tr("This block does not transform values.").into()),
+    };
+    if result.len() > MAX_SIGNAL_BYTES {
+        return Err(tr("The result exceeds the 1 MiB signal limit.").into());
+    }
+    Ok(Some(result))
+}
 impl Page {
     pub fn add(&mut self, k: usize, x: f64, y: f64, s: &str) -> usize {
         self.nodes.push(Node {
+            config: BlockConfig::for_kind(k),
             appearance: Appearance::default(),
             code: match k {
                 10 => PYTHON_CODE,
@@ -137,12 +504,7 @@ impl Page {
             group: String::new(),
             layout: Layout {
                 left: 24,
-                top: 24
-                    + 60 * self
-                        .nodes
-                        .iter()
-                        .filter(|n| matches!(n.kind, 1 | 2 | 7 | 8 | 9))
-                        .count() as i32,
+                top: 24 + 60 * self.nodes.iter().filter(|n| block_visible(n.kind)).count() as i32,
                 accent: k == 1,
                 ..Default::default()
             },
@@ -163,8 +525,8 @@ impl Page {
         }
         if a >= self.nodes.len()
             || b >= self.nodes.len()
-            || ![0, 1, 3, 4, 5, 6, 7, 9, 10, 11].contains(&self.nodes[a].kind)
-            || ![2, 3, 4, 8, 10, 11].contains(&self.nodes[b].kind)
+            || !block_source(self.nodes[a].kind)
+            || !block_target(self.nodes[b].kind)
         {
             return Err(tr(
                 "Соедините источник с текстом, состоянием, условием, кодом или уведомлением",
@@ -197,24 +559,84 @@ impl Page {
             }
         }
     }
+    #[cfg(test)]
     pub fn propagate(&self, from: usize, value: String) -> Vec<(usize, String)> {
+        self.dispatch(from, value, &mut GraphState::default())
+            .into_iter()
+            .filter_map(|event| match event {
+                FlowEvent::Value(index, value) => Some((index, value)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Process one event without executing code or waiting. Deferred work returns
+    /// an explicit event so the UI remains responsive and callers can apply limits.
+    pub fn dispatch(&self, from: usize, value: String, state: &mut GraphState) -> Vec<FlowEvent> {
         let mut out = vec![];
         if from >= self.nodes.len() {
             return out;
         }
+        if value.len() > MAX_SIGNAL_BYTES {
+            return vec![FlowEvent::Error(
+                from,
+                tr("A signal exceeds the 1 MiB limit.").into(),
+            )];
+        }
         let mut seen = vec![false; self.nodes.len()];
-        let mut q = std::collections::VecDeque::from([(from, value)]);
-        while let Some((i, v)) = q.pop_front() {
-            if seen[i] {
+        let mut processed = vec![false; self.nodes.len()];
+        let mut event_bytes = value.len();
+        let mut queue = std::collections::VecDeque::from([(from, value)]);
+        while let Some((index, value)) = queue.pop_front() {
+            if seen[index] {
                 continue;
             }
-            seen[i] = true;
-            for &(_, b) in self.links.iter().filter(|e| e.0 == i) {
-                let n = &self.nodes[b];
-                match n.kind {
-                    3 => q.push_back((b, n.text.clone())),
-                    4 if v == n.text => q.push_back((b, v.clone())),
-                    2 | 8 | 10 | 11 => out.push((b, v.clone())),
+            seen[index] = true;
+            for &(_, next) in self.links.iter().filter(|edge| edge.0 == index) {
+                let Some(node) = self.nodes.get(next) else {
+                    continue;
+                };
+                match node.kind {
+                    3 | 4 | 12..=16 | 22 => {
+                        if processed[next] {
+                            continue;
+                        }
+                        processed[next] = true;
+                        match transform(node, next, &value, state) {
+                            Ok(Some(result)) => {
+                                if !reserve_event(
+                                    &mut event_bytes,
+                                    result.len().saturating_mul(2),
+                                    next,
+                                    &mut out,
+                                ) {
+                                    return out;
+                                }
+                                out.push(FlowEvent::Processed(next, result.clone()));
+                                queue.push_back((next, result));
+                            }
+                            Ok(None) => out.push(FlowEvent::Filtered(next)),
+                            Err(error) => {
+                                let error: String = error.chars().take(4000).collect();
+                                if !reserve_event(&mut event_bytes, error.len(), next, &mut out) {
+                                    return out;
+                                }
+                                out.push(FlowEvent::Error(next, error));
+                            }
+                        }
+                    }
+                    17 => {
+                        if !reserve_event(&mut event_bytes, value.len(), next, &mut out) {
+                            return out;
+                        }
+                        out.push(FlowEvent::Delay(next, value.clone(), node.config.delay_ms));
+                    }
+                    2 | 8 | 10 | 11 | 20 | 23 => {
+                        if !reserve_event(&mut event_bytes, value.len(), next, &mut out) {
+                            return out;
+                        }
+                        out.push(FlowEvent::Value(next, value.clone()));
+                    }
                     _ => {}
                 }
             }
@@ -259,7 +681,7 @@ impl Project {
             };
         }
         Self {
-            version: 4,
+            version: 5,
             language: language.into(),
             name: in_language(
                 language,
@@ -277,7 +699,7 @@ impl Project {
     pub fn parse(data: &str) -> Result<Self, String> {
         let mut p: Self = serde_json::from_str(data)
             .map_err(|e| crate::i18n::format("Ошибка формата проекта • {}", &[&e.to_string()]))?;
-        if !(1..=4).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
+        if !(1..=5).contains(&p.version) || p.kind >= 4 || p.pages.is_empty() {
             return Err(tr("Неизвестная версия или тип проекта").into());
         }
         if !["en", "ru"].contains(&p.language.as_str()) {
@@ -292,6 +714,9 @@ impl Project {
             );
         }
         for page in &mut p.pages {
+            if page.layout_mode > 2 {
+                return Err(tr("Unknown layout mode.").into());
+            }
             if page.nodes.len() > 2000 || page.links.len() > 8000 || page.name.len() > 1024 {
                 return Err(tr(
                     "Scene exceeds the supported size (2,000 blocks, 8,000 connections)",
@@ -299,7 +724,7 @@ impl Project {
                 .into());
             }
             if page.nodes.iter().any(|n| {
-                n.kind >= 12
+                n.kind >= BLOCKS.len()
                     || n.text.len() > 256 * 1024
                     || n.group.len() > 1024
                     || !(0.0..=3800.).contains(&n.x)
@@ -341,12 +766,15 @@ impl Project {
                 {
                     return Err(tr("Некорректные настройки оформления или размер кода").into());
                 }
+                if let Some(error) = configuration_error(node) {
+                    return Err(tr(error).into());
+                }
             }
             for (a, b) in std::mem::take(&mut page.links) {
                 page.connect(a, b)?
             }
         }
-        p.version = 4;
+        p.version = 5;
         Ok(p)
     }
 }
@@ -542,7 +970,7 @@ mod release_tests {
         old.as_object_mut().unwrap().remove("language");
         old["pages"][0]["nodes"][0]["text"] = "Проект / custom {} text".into();
         let project = Project::parse(&old.to_string()).unwrap();
-        assert_eq!(project.version, 4);
+        assert_eq!(project.version, 5);
         assert_eq!(project.language, "ru");
         assert_eq!(project.pages[0].nodes[0].text, "Проект / custom {} text");
         assert_eq!(
@@ -559,5 +987,262 @@ mod release_tests {
         project.language = "en".into();
         project.pages.resize(129, Page::default());
         assert!(Project::parse(&serde_json::to_string(&project).unwrap()).is_err());
+    }
+}
+
+#[cfg(test)]
+mod workflow_tests {
+    use super::*;
+
+    fn chain(kinds: &[usize]) -> Page {
+        let mut page = Page::default();
+        for &kind in kinds {
+            page.add(kind, 0., 0., DEFAULT[kind]);
+        }
+        for index in 0..kinds.len().saturating_sub(1) {
+            page.connect(index, index + 1).unwrap();
+        }
+        page
+    }
+    fn values(events: Vec<FlowEvent>) -> Vec<String> {
+        events
+            .into_iter()
+            .filter_map(|event| match event {
+                FlowEvent::Value(_, value) => Some(value),
+                _ => None,
+            })
+            .collect()
+    }
+    #[test]
+    fn text_pipeline_supports_unicode_and_multiple_substitutions() {
+        let mut page = chain(&[9, 12, 13, 2]);
+        page.nodes[1].config.operation = "uppercase".into();
+        page.nodes[2].text = "{value} / {value}".into();
+        assert_eq!(
+            values(page.dispatch(0, "ёж".into(), &mut GraphState::default())),
+            ["ЁЖ / ЁЖ"]
+        );
+        page.nodes[1].config.operation = "length".into();
+        assert_eq!(
+            values(page.dispatch(0, "ёж🙂".into(), &mut GraphState::default())),
+            ["3 / 3"]
+        );
+        page.nodes[1].config.operation = "words".into();
+        assert_eq!(
+            values(page.dispatch(0, " two\n words  ".into(), &mut GraphState::default())),
+            ["2 / 2"]
+        );
+    }
+    #[test]
+    fn math_rejects_bad_input_division_by_zero_and_overflow() {
+        let mut page = chain(&[9, 14, 2]);
+        page.nodes[1].config.operation = "multiply".into();
+        page.nodes[1].config.number = 2.5;
+        assert_eq!(
+            values(page.dispatch(0, "4".into(), &mut GraphState::default())),
+            ["10"]
+        );
+        for input in ["not a number", "NaN", "inf", "1e309"] {
+            assert!(matches!(
+                page.dispatch(0, input.into(), &mut GraphState::default())
+                    .as_slice(),
+                [FlowEvent::Error(1, _)]
+            ));
+        }
+        page.nodes[1].config.operation = "divide".into();
+        page.nodes[1].config.number = 0.;
+        assert!(matches!(
+            page.dispatch(0, "4".into(), &mut GraphState::default())
+                .as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+        page.nodes[1].config.operation = "multiply".into();
+        page.nodes[1].config.number = 1e308;
+        assert!(matches!(
+            page.dispatch(0, "10".into(), &mut GraphState::default())
+                .as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+    }
+    #[test]
+    fn filters_report_dropped_values_without_modifying_passed_text() {
+        let mut page = chain(&[9, 15, 2]);
+        page.nodes[1].text = "Rust".into();
+        assert_eq!(
+            values(page.dispatch(0, "Learn Rust!".into(), &mut GraphState::default())),
+            ["Learn Rust!"]
+        );
+        assert_eq!(
+            page.dispatch(0, "rust".into(), &mut GraphState::default()),
+            [FlowEvent::Filtered(1)]
+        );
+        page.nodes[1].config.operation = "not_contains".into();
+        assert_eq!(
+            values(page.dispatch(0, "rust".into(), &mut GraphState::default())),
+            ["rust"]
+        );
+    }
+    #[test]
+    fn counter_is_session_state_and_reset_is_explicit() {
+        let mut page = chain(&[1, 16, 2]);
+        page.nodes[1].config.minimum = 10.;
+        page.nodes[1].config.step = 2.;
+        let mut state = GraphState::default();
+        for expected in ["12", "14"] {
+            assert_eq!(
+                values(page.dispatch(0, "click".into(), &mut state)),
+                [expected]
+            );
+        }
+        assert_eq!(
+            values(page.dispatch(0, " reset ".into(), &mut state)),
+            ["10"]
+        );
+        assert_eq!(values(page.dispatch(0, "click".into(), &mut state)), ["12"]);
+        assert_eq!(
+            values(page.dispatch(0, "click".into(), &mut GraphState::default())),
+            ["12"]
+        );
+    }
+    #[test]
+    fn a_converging_event_does_not_increment_one_counter_twice() {
+        let mut page = Page::default();
+        for kind in [1, 3, 3, 16, 2] {
+            page.add(kind, 0., 0., DEFAULT[kind]);
+        }
+        for (a, b) in [(0, 1), (0, 2), (1, 3), (2, 3), (3, 4)] {
+            page.connect(a, b).unwrap();
+        }
+        assert_eq!(
+            values(page.dispatch(0, "click".into(), &mut GraphState::default())),
+            ["1"]
+        );
+    }
+    #[test]
+    fn delay_returns_deferred_work_with_the_original_value() {
+        let mut page = chain(&[9, 17, 2]);
+        page.nodes[1].config.delay_ms = 125;
+        assert_eq!(
+            page.dispatch(0, "snapshot".into(), &mut GraphState::default()),
+            [FlowEvent::Delay(1, "snapshot".into(), 125)]
+        );
+        assert_eq!(
+            values(page.dispatch(1, "snapshot".into(), &mut GraphState::default())),
+            ["snapshot"]
+        );
+    }
+    #[test]
+    fn json_pointer_handles_arrays_escaped_keys_and_missing_values() {
+        let mut page = chain(&[9, 22, 2]);
+        let input = r#"{"items":[{"a/b":"hello"}],"null":null}"#;
+        page.nodes[1].text = "/items/0/a~1b".into();
+        assert_eq!(
+            values(page.dispatch(0, input.into(), &mut GraphState::default())),
+            ["hello"]
+        );
+        page.nodes[1].text = "/null".into();
+        assert_eq!(
+            values(page.dispatch(0, input.into(), &mut GraphState::default())),
+            ["null"]
+        );
+        page.nodes[1].text = "/missing".into();
+        assert!(matches!(
+            page.dispatch(0, input.into(), &mut GraphState::default())
+                .as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+        assert!(matches!(
+            page.dispatch(0, "invalid".into(), &mut GraphState::default())
+                .as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+    }
+    #[test]
+    fn signal_and_format_growth_are_bounded_before_allocation() {
+        let mut page = chain(&[9, 13, 2]);
+        page.nodes[1].text = "{value}{value}".repeat(2000);
+        assert!(matches!(
+            page.dispatch(0, "x".repeat(MAX_SIGNAL_BYTES), &mut GraphState::default())
+                .as_slice(),
+            [FlowEvent::Error(1, _)]
+        ));
+        assert!(matches!(
+            page.dispatch(
+                0,
+                "x".repeat(MAX_SIGNAL_BYTES + 1),
+                &mut GraphState::default()
+            )
+            .as_slice(),
+            [FlowEvent::Error(0, _)]
+        ));
+    }
+    #[test]
+    fn broad_fan_out_cannot_clone_unbounded_signal_data() {
+        let mut page = Page::default();
+        page.add(9, 0., 0., "Input");
+        for _ in 0..40 {
+            let target = page.add(2, 0., 0., "Output");
+            page.connect(0, target).unwrap();
+        }
+        let events = page.dispatch(
+            0,
+            "x".repeat(MAX_SIGNAL_BYTES / 2),
+            &mut GraphState::default(),
+        );
+        assert!(matches!(events.last(), Some(FlowEvent::Error(_, _))));
+        let payloads = values(events);
+        assert!(payloads.len() < 40);
+        assert!(payloads.iter().map(String::len).sum::<usize>() <= MAX_EVENT_BYTES);
+    }
+    #[test]
+    fn old_projects_receive_safe_default_settings() {
+        let mut data = serde_json::to_value(Project::new_in(1, true, "en")).unwrap();
+        data["version"] = 4.into();
+        for page in data["pages"].as_array_mut().unwrap() {
+            page.as_object_mut().unwrap().remove("layout_mode");
+            for node in page["nodes"].as_array_mut().unwrap() {
+                node.as_object_mut().unwrap().remove("config");
+            }
+        }
+        let project = Project::parse(&data.to_string()).unwrap();
+        assert_eq!(project.version, 5);
+        assert_eq!(project.pages[0].layout_mode, 0);
+        assert_eq!(project.pages[0].nodes[0].config, BlockConfig::default());
+    }
+    #[test]
+    fn every_new_block_round_trips_and_bad_settings_fail_validation() {
+        let mut project = Project::new_in(1, false, "en");
+        for kind in 0..BLOCKS.len() {
+            project.pages[0].add(kind, 0., 0., DEFAULT[kind]);
+        }
+        for mode in 0..3 {
+            project.pages[0].layout_mode = mode;
+            assert_eq!(
+                Project::parse(&serde_json::to_string(&project).unwrap()).unwrap(),
+                project
+            );
+        }
+        for (kind, field, value) in [
+            (12, "operation", serde_json::json!("execute")),
+            (17, "delay_ms", serde_json::json!(60001)),
+            (18, "step", serde_json::json!(0)),
+            (19, "options", serde_json::json!([])),
+            (23, "max_items", serde_json::json!(1001)),
+        ] {
+            let mut data = serde_json::to_value(&project).unwrap();
+            data["pages"][0]["nodes"][kind]["config"][field] = value;
+            assert!(Project::parse(&data.to_string()).is_err(), "{kind}:{field}");
+        }
+        project.pages[0].layout_mode = 3;
+        assert!(Project::parse(&serde_json::to_string(&project).unwrap()).is_err());
+    }
+    #[test]
+    fn new_ports_enforce_direction_and_acyclic_behavior() {
+        let mut page = chain(&[18, 14, 17, 20]);
+        assert!(page.connect(2, 1).is_err());
+        assert!(page.connect(3, 1).is_err());
+        assert!(page.connect(1, 0).is_err());
+        assert!(block_visible(18) && block_source(18) && !block_target(18));
+        assert!(block_visible(23) && block_target(23) && !block_source(23));
     }
 }

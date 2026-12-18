@@ -20,12 +20,12 @@ build is available with `cargo build --release --locked`. The package name in
 Cargo.toml determines the binary name inside target/debug or target/release.
 If Forma has already built this export, run `./forma_output` directly.
 
-On Vanilla OS / VSO, run the build and the application in the same environment
-as your Rust and GTK development tools. Forma's build.log records build output.
+Build and run in the same environment as your Rust and GTK development tools.
+Forma's build.log records build output.
 
 ## Project and custom code
 
-project.json uses Forma project format v4 and preserves its signal language.
+project.json uses Forma project format v5 and preserves its signal language.
 Open it in Forma to continue editing. Changes to project.json require a rebuild;
 changes to the exported Rust source do not automatically update the editor.
 User labels and source code are preserved exactly as authored.

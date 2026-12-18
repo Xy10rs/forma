@@ -38,10 +38,86 @@ pub fn widget(node: &Node) -> gtk::Widget {
             entry.set_placeholder_text(Some(&node.text));
             entry.upcast()
         }
+        18 => {
+            let (minimum, maximum) = crate::model::numeric_range(node);
+            let step = if node.config.step.is_finite() && node.config.step > 0. {
+                node.config.step
+            } else {
+                1.
+            };
+            let slider =
+                gtk::Scale::with_range(gtk::Orientation::Horizontal, minimum, maximum, step);
+            slider.set_digits(2);
+            slider.set_value(if node.config.number.is_finite() {
+                node.config.number.clamp(minimum, maximum)
+            } else {
+                minimum
+            });
+            slider.set_tooltip_text(Some(&node.text));
+            slider.set_hexpand(true);
+            slider.upcast()
+        }
+        19 => {
+            let options: Vec<_> = node.config.options.iter().map(String::as_str).collect();
+            let dropdown = gtk::DropDown::from_strings(&options);
+            dropdown.set_tooltip_text(Some(&node.text));
+            dropdown.upcast()
+        }
+        20 => {
+            let progress = gtk::ProgressBar::new();
+            progress.set_show_text(true);
+            progress.set_text(Some(&node.text));
+            progress.set_hexpand(true);
+            progress.upcast()
+        }
+        21 => return multiline(node).0.upcast(),
+        23 => return list(node).0.upcast(),
         _ => gtk::Label::new(Some(&node.text)).upcast(),
     };
     apply(&widget, node);
     widget
+}
+
+pub fn multiline(node: &Node) -> (gtk::Box, gtk::TextBuffer, gtk::Button) {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let caption = gtk::Label::new(Some(&node.text));
+    caption.set_xalign(0.);
+    content.append(&caption);
+    let view = gtk::TextView::new();
+    view.set_wrap_mode(gtk::WrapMode::WordChar);
+    let buffer = view.buffer();
+    let scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(100)
+        .hexpand(true)
+        .build();
+    scroll.set_child(Some(&view));
+    content.append(&scroll);
+    let send = gtk::Button::with_label(crate::i18n::tr("Send"));
+    send.set_halign(gtk::Align::End);
+    content.append(&send);
+    apply(content.upcast_ref(), node);
+    (content, buffer, send)
+}
+
+pub fn list(node: &Node) -> (gtk::Box, gtk::ListBox, gtk::Button) {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 8);
+    let caption = gtk::Label::new(Some(&node.text));
+    caption.set_xalign(0.);
+    content.append(&caption);
+    let rows = gtk::ListBox::new();
+    rows.set_selection_mode(gtk::SelectionMode::None);
+    rows.add_css_class("boxed-list");
+    let scroll = gtk::ScrolledWindow::builder()
+        .min_content_height(120)
+        .hexpand(true)
+        .build();
+    scroll.set_child(Some(&rows));
+    content.append(&scroll);
+    let clear = gtk::Button::with_label(crate::i18n::tr("Clear"));
+    clear.set_halign(gtk::Align::End);
+    content.append(&clear);
+    apply(content.upcast_ref(), node);
+    (content, rows, clear)
 }
 
 pub fn apply(widget: &gtk::Widget, node: &Node) {
@@ -61,7 +137,18 @@ pub fn apply(widget: &gtk::Widget, node: &Node) {
             _ => {}
         }
     }
-    widget.set_size_request(node.layout.width, node.layout.height);
+    let default_width = match node.kind {
+        18..=21 | 23 => 240,
+        _ => 0,
+    };
+    widget.set_size_request(
+        if node.layout.width > 0 {
+            node.layout.width
+        } else {
+            default_width
+        },
+        node.layout.height,
+    );
     let mut pending = vec![widget.clone()];
     while let Some(current) = pending.pop() {
         if let Some(label) = current.downcast_ref::<gtk::Label>() {

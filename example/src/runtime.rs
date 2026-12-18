@@ -1,24 +1,66 @@
 use crate::i18n::{in_language, tr};
 use crate::model::*;
 use gtk::{gio, glib, prelude::*};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
+
+pub type TraceCallback = Rc<dyn Fn(usize, usize, &str, &str)>;
+
+fn trace(callback: &Option<TraceCallback>, page: usize, node: usize, stage: &str, value: &str) {
+    if let Some(callback) = callback {
+        let mut short: String = value.chars().take(512).collect();
+        if short.len() < value.len() {
+            short.push('…');
+        }
+        callback(page, node, stage, &short);
+    }
+}
+
 pub fn preview(app: &adw::Application, p: &Project, live: bool) -> gtk::Window {
+    preview_with_trace(app, p, live, None)
+}
+
+pub fn preview_with_trace(
+    app: &adw::Application,
+    p: &Project,
+    live: bool,
+    tracing: Option<TraceCallback>,
+) -> gtk::Window {
     let w = gtk::Window::builder()
         .application(app)
         .title(&p.name)
-        .default_width([960, 520, 320, 360][p.kind])
-        .default_height([600, 360, 220, 200][p.kind])
+        .default_width(
+            if p.kind == 1 && p.pages.iter().any(|page| page.layout_mode != 0) {
+                640
+            } else {
+                [960, 520, 320, 360][p.kind]
+            },
+        )
+        .default_height(
+            if p.kind == 1 && p.pages.iter().any(|page| page.layout_mode != 0) {
+                560
+            } else {
+                [600, 360, 220, 200][p.kind]
+            },
+        )
         .build();
     let outer = gtk::Box::new(gtk::Orientation::Vertical, 12);
     if p.kind == 0 {
-        outer.append(&desktop_bar(&w))
+        outer.append(&desktop_bar(&w));
     }
     let tabs = gtk::Stack::new();
+    tabs.set_vexpand(true);
+    tabs.set_hexpand(true);
     if p.pages.len() > 1 {
-        let s = gtk::StackSwitcher::new();
-        s.set_stack(Some(&tabs));
-        s.set_halign(gtk::Align::Center);
-        outer.append(&s)
+        let switcher = gtk::StackSwitcher::new();
+        switcher.set_stack(Some(&tabs));
+        switcher.set_halign(gtk::Align::Center);
+        outer.append(&switcher);
     }
     outer.append(&tabs);
     w.set_child(Some(&outer));
@@ -26,20 +68,76 @@ pub fn preview(app: &adw::Application, p: &Project, live: bool) -> gtk::Window {
         let project_language = if p.language == "ru" { "ru" } else { "en" };
         let page = Rc::new(page.clone());
         let area = gtk::Fixed::new();
+        let flow = gtk::Box::new(
+            if page.layout_mode == 2 {
+                gtk::Orientation::Horizontal
+            } else {
+                gtk::Orientation::Vertical
+            },
+            12,
+        );
+        flow.set_margin_top(24);
+        flow.set_margin_bottom(24);
+        flow.set_margin_start(24);
+        flow.set_margin_end(24);
+        flow.set_valign(gtk::Align::Start);
         let scroll = gtk::ScrolledWindow::new();
         scroll.set_vexpand(true);
-        scroll.set_child(Some(&area));
+        scroll.set_hexpand(true);
+        if page.layout_mode == 0 {
+            scroll.set_child(Some(&area));
+        } else {
+            scroll.set_child(Some(&flow));
+        }
         tabs.add_titled(&scroll, Some(&idx.to_string()), &page.name);
-        let labels: Vec<_> = page
-            .nodes
-            .iter()
-            .map(|n| {
-                let label = gtk::Label::new(Some(&n.text));
-                crate::appearance::apply(label.upcast_ref(), n);
-                label
-            })
-            .collect();
-        let display = labels.clone();
+
+        // Construct every destination before starting event sources, so startup
+        // values are delivered to actual widgets even when sources appear first.
+        let mut widgets = vec![None::<gtk::Widget>; page.nodes.len()];
+        let mut multiline = vec![None; page.nodes.len()];
+        let mut lists =
+            vec![None::<(gtk::ListBox, Rc<RefCell<VecDeque<usize>>>)>; page.nodes.len()];
+        for (i, node) in page.nodes.iter().enumerate() {
+            if !block_visible(node.kind) || live && node.kind == 8 {
+                continue;
+            }
+            let widget = match node.kind {
+                21 => {
+                    let (content, buffer, send) = crate::appearance::multiline(node);
+                    multiline[i] = Some((buffer, send));
+                    content.upcast()
+                }
+                23 => {
+                    let (content, rows, clear) = crate::appearance::list(node);
+                    let sizes = Rc::new(RefCell::new(VecDeque::new()));
+                    let target = rows.clone();
+                    let lengths = sizes.clone();
+                    let callback = tracing.clone();
+                    clear.connect_clicked(move |_| {
+                        while let Some(row) = target.first_child() {
+                            target.remove(&row);
+                        }
+                        lengths.borrow_mut().clear();
+                        trace(&callback, idx, i, "result", tr("List cleared"));
+                    });
+                    lists[i] = Some((rows, sizes));
+                    content.upcast()
+                }
+                _ => crate::appearance::widget(node),
+            };
+            if page.layout_mode != 0 {
+                widget.set_size_request(-1, -1);
+                widget.set_hexpand(true);
+                widget.set_halign(gtk::Align::Fill);
+                if let Some(label) = widget.downcast_ref::<gtk::Label>() {
+                    label.set_width_chars(-1);
+                    label.set_max_width_chars(60);
+                    label.set_wrap(true);
+                }
+            }
+            widget.set_widget_name(&format!("forma-node-{i}"));
+            widgets[i] = Some(widget);
+        }
         let status = gtk::Label::new(None);
         status.set_wrap(true);
         status.set_selectable(true);
@@ -47,100 +145,282 @@ pub fn preview(app: &adw::Application, p: &Project, live: bool) -> gtk::Window {
         outer.append(&status);
         let (jobs, receiver) = std::sync::mpsc::sync_channel::<(usize, usize, String, String)>(32);
         let (results, completed) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            while let Ok((index, kind, source, value)) = receiver.recv() {
-                let result = crate::scripting::execute(kind, &source, &value);
-                if results.send((index, result)).is_err() {
-                    break;
-                }
-            }
-        });
-        let weak = w.downgrade();
-        let graph = page.clone();
-        let fire = Rc::new(move |i: usize, v: String| {
-            if let Some(win) = weak.upgrade() {
-                for (j, value) in graph.propagate(i, v) {
-                    let node = &graph.nodes[j];
-                    match node.kind {
-                        10 | 11 => {
-                            if jobs
-                                .try_send((j, node.kind, node.code.clone(), value))
-                                .is_err()
-                            {
-                                status.set_text(tr("Очередь кода заполнена. Дождитесь обработки."));
-                                status.set_visible(true);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        if page.nodes.iter().any(|node| matches!(node.kind, 10 | 11)) {
+            let worker_cancelled = cancelled.clone();
+            std::thread::spawn(move || {
+                while !worker_cancelled.load(Ordering::Relaxed) {
+                    match receiver.recv_timeout(std::time::Duration::from_millis(200)) {
+                        Ok((index, kind, source, value)) => {
+                            if worker_cancelled.load(Ordering::Relaxed) {
+                                break;
+                            }
+                            let result = crate::scripting::execute(kind, &source, &value);
+                            if results.send((index, result)).is_err() {
+                                break;
                             }
                         }
-                        8 if live => {
-                            let note = gio::Notification::new(&node.text);
-                            note.set_body(Some(&value));
-                            win.application().unwrap().send_notification(None, &note);
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            });
+        }
+        let deferred = Rc::new(RefCell::new(VecDeque::<(usize, String)>::new()));
+        let delayed_count = Rc::new(Cell::new(0_usize));
+        let pending_delays = Rc::new(RefCell::new(BTreeMap::<u64, glib::SourceId>::new()));
+        let next_delay = Cell::new(0_u64);
+        for destroying in [false, true] {
+            let cancelled = cancelled.clone();
+            let pending = pending_delays.clone();
+            let queue = deferred.clone();
+            let count = delayed_count.clone();
+            let cleanup = move || {
+                cancelled.store(true, Ordering::Relaxed);
+                for (_, source) in std::mem::take(&mut *pending.borrow_mut()) {
+                    source.remove();
+                }
+                queue.borrow_mut().clear();
+                count.set(0);
+            };
+            if destroying {
+                w.connect_destroy(move |_| cleanup());
+            } else {
+                w.connect_close_request(move |_| {
+                    cleanup();
+                    glib::Propagation::Proceed
+                });
+            }
+        }
+        let weak = w.downgrade();
+        let graph = page.clone();
+        let destinations: Vec<_> = widgets
+            .iter()
+            .enumerate()
+            .map(|(i, widget)| {
+                if matches!(page.nodes[i].kind, 2 | 8 | 20) {
+                    widget.clone()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        let graph_state = RefCell::new(GraphState::default());
+        let events = deferred.clone();
+        let callback = tracing.clone();
+        let report = status.clone();
+        let fire_cancelled = cancelled.clone();
+        let completed_delays = delayed_count.clone();
+        let fire: Rc<dyn Fn(usize, String)> = Rc::new(move |i, value| {
+            if fire_cancelled.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(win) = weak.upgrade() else {
+                return;
+            };
+            report.set_visible(false);
+            trace(&callback, idx, i, "input", &value);
+            let graph_events = graph.dispatch(i, value, &mut graph_state.borrow_mut());
+            for event in graph_events {
+                match event {
+                    FlowEvent::Processed(j, value) => trace(&callback, idx, j, "result", &value),
+                    FlowEvent::Filtered(j) => {
+                        trace(&callback, idx, j, "filtered", "Condition did not match")
+                    }
+                    FlowEvent::Error(j, error) => {
+                        trace(&callback, idx, j, "error", &error);
+                        report.set_text(&format!(
+                            "{} #{} • {}",
+                            tr("Block"),
+                            j + 1,
+                            error.chars().take(4000).collect::<String>()
+                        ));
+                        report.set_visible(true);
+                    }
+                    FlowEvent::Delay(j, value, delay_ms) => {
+                        if delayed_count.get() >= 32 {
+                            let error = tr("The delay queue is full. Wait for pending events.");
+                            report.set_text(error);
+                            report.set_visible(true);
+                            trace(&callback, idx, j, "dropped", error);
+                            continue;
                         }
-                        8 => labels[j].set_text(&format!("{} • {}", node.text, value)),
-                        _ => labels[j].set_text(&value),
+                        delayed_count.set(delayed_count.get() + 1);
+                        trace(&callback, idx, j, "waiting", &value);
+                        let queue = events.clone();
+                        let weak = win.downgrade();
+                        let cancelled = fire_cancelled.clone();
+                        let token = next_delay.get();
+                        next_delay.set(token.wrapping_add(1));
+                        let registry = Rc::downgrade(&pending_delays);
+                        let source = glib::timeout_add_local_once(
+                            std::time::Duration::from_millis(delay_ms.into()),
+                            move || {
+                                if let Some(registry) = registry.upgrade() {
+                                    registry.borrow_mut().remove(&token);
+                                }
+                                if !cancelled.load(Ordering::Relaxed) && weak.upgrade().is_some() {
+                                    queue.borrow_mut().push_back((j, value));
+                                }
+                            },
+                        );
+                        pending_delays.borrow_mut().insert(token, source);
+                    }
+                    FlowEvent::Value(j, value) => {
+                        let node = &graph.nodes[j];
+                        trace(&callback, idx, j, "received", &value);
+                        match node.kind {
+                            10 | 11 => {
+                                if jobs
+                                    .try_send((j, node.kind, node.code.clone(), value))
+                                    .is_err()
+                                {
+                                    let error = tr("Очередь кода заполнена. Дождитесь обработки.");
+                                    report.set_text(error);
+                                    report.set_visible(true);
+                                    trace(&callback, idx, j, "dropped", error);
+                                }
+                            }
+                            8 if live => {
+                                let note = gio::Notification::new(&node.text);
+                                note.set_body(Some(&value));
+                                if let Some(application) = win.application() {
+                                    application.send_notification(None, &note);
+                                }
+                            }
+                            2 | 8 => {
+                                if let Some(label) = destinations[j]
+                                    .as_ref()
+                                    .and_then(|w| w.downcast_ref::<gtk::Label>())
+                                {
+                                    label.set_text(&if node.kind == 8 {
+                                        format!("{} • {}", node.text, value)
+                                    } else {
+                                        value
+                                    });
+                                }
+                            }
+                            20 => {
+                                let number =
+                                    value.trim().parse::<f64>().ok().filter(|v| v.is_finite());
+                                if let Some(number) = number {
+                                    if let Some(progress) = destinations[j]
+                                        .as_ref()
+                                        .and_then(|w| w.downcast_ref::<gtk::ProgressBar>())
+                                    {
+                                        let (minimum, maximum) = numeric_range(node);
+                                        progress.set_fraction(
+                                            ((number - minimum) / (maximum - minimum))
+                                                .clamp(0., 1.),
+                                        );
+                                        progress.set_text(Some(&format!(
+                                            "{}: {}",
+                                            node.text,
+                                            number_text(number)
+                                        )));
+                                    }
+                                } else {
+                                    let error = tr("Progress expects a finite number.");
+                                    report.set_text(error);
+                                    report.set_visible(true);
+                                    trace(&callback, idx, j, "error", error);
+                                }
+                            }
+                            23 => {
+                                if let Some((rows, sizes)) = &lists[j] {
+                                    if value.trim().eq_ignore_ascii_case("clear") {
+                                        while let Some(row) = rows.first_child() {
+                                            rows.remove(&row);
+                                        }
+                                        sizes.borrow_mut().clear();
+                                        trace(&callback, idx, j, "result", tr("List cleared"));
+                                        continue;
+                                    }
+                                    let mut text: String = value.chars().take(4000).collect();
+                                    if text.len() < value.len() {
+                                        text.push('…');
+                                    }
+                                    let label = gtk::Label::new(Some(&text));
+                                    label.set_xalign(0.);
+                                    label.set_wrap(true);
+                                    label.set_selectable(true);
+                                    label.set_margin_start(8);
+                                    label.set_margin_end(8);
+                                    label.set_margin_top(6);
+                                    label.set_margin_bottom(6);
+                                    rows.append(&label);
+                                    let mut sizes = sizes.borrow_mut();
+                                    sizes.push_back(text.len());
+                                    while sizes.len() > node.config.max_items
+                                        || sizes.iter().sum::<usize>() > MAX_SIGNAL_BYTES
+                                    {
+                                        if let Some(row) = rows.first_child() {
+                                            rows.remove(&row);
+                                        }
+                                        sizes.pop_front();
+                                    }
+                                }
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
         });
         let process = fire.clone();
         let weak = w.downgrade();
-        let errors = gtk::Label::new(None);
-        errors.set_wrap(true);
-        errors.set_selectable(true);
-        errors.set_visible(false);
-        outer.append(&errors);
+        let callback = tracing.clone();
+        let poll_cancelled = cancelled.clone();
         glib::timeout_add_local(std::time::Duration::from_millis(30), move || {
-            if weak.upgrade().is_none() {
+            if poll_cancelled.load(Ordering::Relaxed) || weak.upgrade().is_none() {
                 return glib::ControlFlow::Break;
             }
-            for (index, result) in completed.try_iter() {
+            for (index, result) in completed.try_iter().take(32) {
                 match result {
                     Ok(value) => {
-                        errors.set_visible(false);
-                        process(index, value)
+                        status.set_visible(false);
+                        trace(&callback, idx, index, "result", &value);
+                        process(index, value);
                     }
                     Err(error) => {
-                        errors.set_text(&crate::i18n::format(
+                        trace(&callback, idx, index, "error", &error);
+                        status.set_text(&crate::i18n::format(
                             "Блок #{} • {}",
                             &[
                                 &(index + 1).to_string(),
                                 &error.chars().take(4000).collect::<String>(),
                             ],
                         ));
-                        errors.set_visible(true)
+                        status.set_visible(true);
                     }
                 }
             }
+            let ready: Vec<_> = deferred.borrow_mut().drain(..).collect();
+            completed_delays.set(completed_delays.get().saturating_sub(ready.len()));
+            for (index, value) in ready {
+                trace(&callback, idx, index, "result", &value);
+                process(index, value);
+            }
             glib::ControlFlow::Continue
         });
-        let mut visible = 0;
-        for (i, n) in page.nodes.iter().enumerate() {
+        let mut initial = vec![];
+        for (i, node) in page.nodes.iter().enumerate() {
             let emit = fire.clone();
-            let text = n.text.clone();
-            let widget: gtk::Widget = match n.kind {
-                0 => {
-                    emit(i, text);
-                    continue;
-                }
+            let text = node.text.clone();
+            match node.kind {
+                0 => initial.push((i, text)),
                 1 => {
-                    let b = crate::appearance::widget(n)
-                        .downcast::<gtk::Button>()
-                        .unwrap();
-
-                    b.connect_clicked(move |_| emit(i, text.clone()));
-                    b.upcast()
-                }
-                2 | 8 => {
-                    if live && n.kind == 8 {
-                        continue;
+                    if let Some(button) = widgets[i]
+                        .as_ref()
+                        .and_then(|w| w.downcast_ref::<gtk::Button>())
+                    {
+                        button.connect_clicked(move |_| emit(i, text.clone()));
                     }
-
-                    display[i].clone().upcast()
                 }
                 5 | 6 => {
-                    let clock = n.kind == 5;
+                    let clock = node.kind == 5;
                     let update = move || {
-                        let val = if clock {
+                        if clock {
                             glib::DateTime::now_local()
                                 .and_then(|t| t.format(&text))
                                 .map(|s| s.to_string())
@@ -151,60 +431,130 @@ pub fn preview(app: &adw::Application, p: &Project, live: bool) -> gtk::Window {
                             in_language(project_language, "В сети").into()
                         } else {
                             in_language(project_language, "Нет сети").into()
-                        };
-                        val
+                        }
                     };
                     let mut last = update();
-                    emit(i, last.clone());
+                    initial.push((i, last.clone()));
                     let weak = w.downgrade();
+                    let cancelled = cancelled.clone();
                     glib::timeout_add_seconds_local(1, move || {
-                        if weak.upgrade().is_none() {
+                        if cancelled.load(Ordering::Relaxed) || weak.upgrade().is_none() {
                             return glib::ControlFlow::Break;
                         }
-                        let v = update();
-                        if v != last {
-                            emit(i, v.clone());
-                            last = v
+                        let value = update();
+                        if value != last {
+                            emit(i, value.clone());
+                            last = value;
                         }
                         glib::ControlFlow::Continue
                     });
-                    continue;
                 }
                 7 => {
-                    let b = crate::appearance::widget(n)
-                        .downcast::<gtk::CheckButton>()
-                        .unwrap();
-                    b.connect_toggled(move |b| {
-                        emit(i, switch_value(project_language, b.is_active()).into())
-                    });
-                    b.upcast()
+                    if let Some(button) = widgets[i]
+                        .as_ref()
+                        .and_then(|w| w.downcast_ref::<gtk::CheckButton>())
+                    {
+                        button.connect_toggled(move |b| {
+                            emit(i, switch_value(project_language, b.is_active()).into())
+                        });
+                    }
                 }
                 9 => {
-                    let entry = crate::appearance::widget(n)
-                        .downcast::<gtk::Entry>()
-                        .unwrap();
-                    entry.set_placeholder_text(Some(&text));
-                    entry.connect_activate(move |e| emit(i, e.text().to_string()));
-                    entry.upcast()
+                    if let Some(entry) = widgets[i]
+                        .as_ref()
+                        .and_then(|w| w.downcast_ref::<gtk::Entry>())
+                    {
+                        entry.connect_activate(move |e| emit(i, e.text().to_string()));
+                    }
                 }
-                _ => continue,
-            };
-            visible += 1;
-            area.put(&widget, n.layout.left.into(), n.layout.top.into())
+                18 => {
+                    if let Some(slider) = widgets[i]
+                        .as_ref()
+                        .and_then(|w| w.downcast_ref::<gtk::Scale>())
+                    {
+                        initial.push((i, number_text(slider.value())));
+                        slider.connect_value_changed(move |s| emit(i, number_text(s.value())));
+                    }
+                }
+                19 => {
+                    if let Some(dropdown) = widgets[i]
+                        .as_ref()
+                        .and_then(|w| w.downcast_ref::<gtk::DropDown>())
+                    {
+                        if let Some(option) = node.config.options.first() {
+                            initial.push((i, option.clone()));
+                        }
+                        let options = node.config.options.clone();
+                        dropdown.connect_selected_notify(move |d| {
+                            if let Some(option) = options.get(d.selected() as usize) {
+                                emit(i, option.clone());
+                            }
+                        });
+                    }
+                }
+                21 => {
+                    if let Some((buffer, send)) = &multiline[i] {
+                        let buffer = buffer.clone();
+                        send.connect_clicked(move |_| {
+                            emit(
+                                i,
+                                buffer
+                                    .text(&buffer.start_iter(), &buffer.end_iter(), false)
+                                    .to_string(),
+                            )
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut order: Vec<_> = widgets
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| w.is_some())
+            .map(|(i, _)| i)
+            .collect();
+        if page.layout_mode != 0 {
+            order.sort_by_key(|&i| {
+                let layout = &page.nodes[i].layout;
+                if page.layout_mode == 2 {
+                    (layout.left, layout.top, i)
+                } else {
+                    (layout.top, layout.left, i)
+                }
+            });
+        }
+        let visible = order.len();
+        for i in order {
+            if let Some(widget) = &widgets[i] {
+                if page.layout_mode == 0 {
+                    area.put(
+                        widget,
+                        page.nodes[i].layout.left.into(),
+                        page.nodes[i].layout.top.into(),
+                    );
+                } else {
+                    flow.append(widget);
+                }
+            }
         }
         if visible == 0 {
-            area.put(
-                &gtk::Label::new(Some(in_language(
-                    project_language,
-                    if p.kind == 3 {
-                        "Расширение активно"
-                    } else {
-                        "Нет видимых элементов"
-                    },
-                ))),
-                20.,
-                20.,
-            )
+            let empty = gtk::Label::new(Some(in_language(
+                project_language,
+                if p.kind == 3 {
+                    "Расширение активно"
+                } else {
+                    "Нет видимых элементов"
+                },
+            )));
+            if page.layout_mode == 0 {
+                area.put(&empty, 20., 20.);
+            } else {
+                flow.append(&empty);
+            }
+        }
+        for (index, value) in initial {
+            fire(index, value);
         }
     }
     if live && p.kind == 0 {
@@ -214,12 +564,12 @@ pub fn preview(app: &adw::Application, p: &Project, live: bool) -> gtk::Window {
         key.connect_key_pressed(move |_, k, _, _| {
             if k == gtk::gdk::Key::Escape {
                 if let Some(w) = weak.upgrade() {
-                    w.close()
+                    w.close();
                 }
             }
             glib::Propagation::Proceed
         });
-        w.add_controller(key)
+        w.add_controller(key);
     }
     w.present();
     w

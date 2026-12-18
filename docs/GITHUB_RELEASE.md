@@ -1,143 +1,113 @@
-# Publish the source repository and prepare a GitHub release
+# Prepare and publish a Forma release
 
-This guide is for maintainers of [Xy10rs/forma](https://github.com/Xy10rs/forma). The prepared source archive contains the project, screenshots, licenses, tests and hidden `.github` configuration, without Git history or native executables. The first-repository commands below are for a new copy or fork; skip repository creation when working in the existing project.
+> **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
-## 1. Check the local source
+This guide is for maintainers of [Xy10rs/forma](https://github.com/Xy10rs/forma). Its commands use **1.1.0**; use a new matching version and tag for a later release. Keep the existing repository history and published tags.
 
-Open a terminal in the prepared folder containing `Cargo.toml`. Confirm that hidden files were extracted:
+## 1. Prepare the reviewed source
 
-```sh
-ls -a
-```
-
-You should see `.github`, `.gitignore` and `rust-toolchain.toml`. Review the [current local preparation checks](GITHUB_VALIDATION.md). [RELEASE_CHECKLIST.md](RELEASE_CHECKLIST.md) preserves the earlier 1.0.0 release record; it is not a GitHub Actions result.
-
-To build and verify the editor, example and distribution archives locally, use the native build dependencies described in [INSTALL.md](INSTALL.md), the pinned Rust 1.100.1 toolchain, **Python 3.11 or newer**, and `timeout`. The local Wayland fixture does not require a D-Bus session; the GitHub workflows provide one on their runners. The Python packaging and notice helpers use the standard library's `tomllib`. See [CONTRIBUTING.md](../CONTRIBUTING.md) for the maintainer environment and package command.
-
-Run:
+Work in an existing clone, or start one:
 
 ```sh
-sh scripts/build_release.sh
+git clone https://github.com/Xy10rs/forma.git
+cd forma
 ```
 
-The optional first argument selects an output directory:
+A prepared source ZIP contains the source, documentation, licenses, tests, and hidden GitHub configuration. It has no Git history or native executable. When publishing an update to the existing repository, carry those changes into a clone rather than replacing the repository history.
+
+Before packaging, align these inputs:
+
+| Input | Requirement |
+| --- | --- |
+| Root and example Cargo manifests | Version `1.1.0`; update their own package records in the lockfiles. |
+| `packaging/appimage/source_manifest.json` | Application version `1.1.0`; source coverage must match the AppImage's exact native libraries and runtime. |
+| `docs/releases/v1.1.0.md` | Nonempty, accurate English release body with the AI-assistance disclosure. |
+| README, package commands, changelog, and help | Describe the implemented behavior and the actual distribution filenames. |
+| `docs/RELEASE_1.1.0_VALIDATION.md` | Record actual results for the candidate; historical 1.0 results remain in their original documents. |
+
+Keep the format-5 migration note: Forma 1.1 reads formats 1–4, but older editors cannot read a project saved in format 5. Record meaningful test coverage for the new blocks, templates, layout modes, graph tools, and debug preview.
+
+## 2. Build, check, and package
+
+Use the [maintainer environment](../CONTRIBUTING.md#development-environment): the pinned Rust **1.100.1** toolchain, native development libraries, **Python 3.11 or newer**, and `timeout`. Native package tools are described in [PACKAGES.md](PACKAGES.md#rebuild-system-packages).
 
 ```sh
-sh scripts/build_release.sh ./dist
+FORMA_NATIVE_PACKAGES=1 sh scripts/build_release.sh dist
 ```
 
-For version 1.0.0, the expected outputs are:
+The script builds the editor and tracked example, checks formatting, runs Rust/Python and English/Russian GUI/export scenarios, refreshes dependency notices, and creates the distributions. It has no skip-tests mode. To build only the binary and source ZIPs, omit `FORMA_NATIVE_PACKAGES=1`.
 
-- `Forma-1.0.0-linux-x86_64.zip` and `Forma-1.0.0-linux-x86_64.zip.sha256`.
-- `Forma-1.0.0-source.zip` and `Forma-1.0.0-source.zip.sha256`.
+The local Wayland fixture does not require a D-Bus session. GitHub's runners supply one. Keep actual environment limitations in the validation record.
 
-With the [native packaging tools](PACKAGES.md#rebuild-system-packages) installed, enable Debian and RPM output:
+Expected outputs:
+
+- `Forma-1.1.0-linux-x86_64.zip` and its `.sha256`.
+- `Forma-1.1.0-source.zip` and its `.sha256`.
+- `forma_1.1.0-1_amd64.deb` and its `.sha256`.
+- `forma-1.1.0-1.x86_64.rpm` and its `.sha256`.
+
+Build the **AppImage** and **AppImage source companion** separately using [the pinned packaging instructions](PACKAGES.md#rebuild-the-appimage). The resulting `Forma-1.1.0-x86_64.AppImage` and `Forma-1.1.0-AppImage-sources.tar.xz` each have a checksum sidecar. Attach both files when offering the AppImage.
+
+A populated source cache can be reused with `--offline`, provided the library inventory still matches. Regenerate the versioned source companion from the new bundle manifest; renaming an old archive does not update its contents. Use a consistent `SOURCE_DATE_EPOCH` for a deliberate reproducible packaging run, and keep the source manifest's timestamp consistent with that choice.
+
+Verify the distributions from their output directory:
 
 ```sh
-FORMA_NATIVE_PACKAGES=1 sh scripts/build_release.sh ./dist
+cd dist
+sha256sum --check *.sha256
+cd ..
 ```
 
-This also produces `forma_1.0.0-1_amd64.deb`, `forma-1.0.0-1.x86_64.rpm` and their `.sha256` files. The AppImage and corresponding native-library source companion are built separately from a pinned library inventory; attach both before publishing a release that advertises an AppImage.
+The source packager excludes binaries and caches. `python3 scripts/package_source.py` creates a source snapshot without a build; running that command alone does not establish that the application passed its checks.
 
-The script builds the native editor and example from source, checks the CLI and environment, runs the unit/Python/English/Russian GTK scenarios, refreshes dependency notices, and packages both archives. It has no skip-tests mode. A packaging-only source snapshot can also be created with `python3 scripts/package_source.py`; that command does not establish that a native build passed.
+## 3. Commit and review hosted CI
 
-Generated binaries, archives, `target/` and the generated `SHA256SUMS` manifest are ignored by Git. The prepared source archive includes its checksum manifest for download verification; it does not need to become a committed source file.
-
-## 2. Make the first local commit
-
-Install Git and the [GitHub CLI](https://cli.github.com/) if needed. For a freshly extracted source archive:
-
-```sh
-git init -b main
-git add --all
-git diff --cached --stat
-git ls-files .github
-git commit -m "Prepare Forma 1.0.0 for GitHub"
-```
-
-`git add --all` includes the hidden `.github` files and respects `.gitignore`. If you already cloned an existing repository, keep its Git history and skip initialization.
-
-If Git asks for an author identity, configure your own name and commit email locally, then repeat the commit. In Bash, these prompts let you enter your real values instead of copying a placeholder:
-
-```bash
-read -r -p "Commit author name: " forma_git_name
-read -r -p "Commit email or your GitHub noreply address: " forma_git_email
-git config --local user.name "$forma_git_name"
-git config --local user.email "$forma_git_email"
-git commit -m "Prepare Forma 1.0.0 for GitHub"
-```
-
-Your GitHub-provided private commit address is available in your account's email settings. No author identity is supplied by this project.
-
-## 3. Authenticate and choose repository visibility
-
-```sh
-gh auth login --hostname github.com --git-protocol https --web
-gh auth status
-```
-
-Create the repository using **one** of these commands. The account is the one authenticated above; no owner name needs to be inserted.
-
-For a private repository:
-
-```sh
-gh repo create forma --private --source=. --remote=origin --push
-```
-
-For a public repository:
-
-```sh
-gh repo create forma --public --source=. --remote=origin --push
-```
-
-These commands create the remote, add it as `origin`, and upload the local commits. If that repository name already exists, choose the intended existing repository or another name instead of rerunning the creation command blindly.
-
-Open the created repository:
-
-```sh
-gh repo view --web
-```
-
-The command behavior is documented in the official [authentication](https://cli.github.com/manual/gh_auth_login) and [repository creation](https://cli.github.com/manual/gh_repo_create) manuals.
-
-## 4. Let GitHub run the checks
-
-Open the repository's **Actions** tab. The CI workflow is configured for pushes to `main`, pull requests and manual runs. It uses Ubuntu 24.04, Rust 1.100.1, root/example formatting checks, Python tests and both interface languages in the GTK fixture. A separate job checks the editor and example with Rust 1.92.0.
-
-Workflow files on disk do not mean CI has executed. The first hosted results become available after the workflow is pushed and allowed to run. Review failures before creating the release tag. Organization policies may require enabling the supplied Actions workflows.
-
-For a public repository, enable private vulnerability reporting as described in [SECURITY.md](../SECURITY.md). The issue forms, pull-request template and security policy work without a hard-coded owner URL or maintainer email.
-
-## 5. Tag the reviewed commit
-
-The release tag must exactly match the package version with a `v` prefix. For the supplied `Cargo.toml` version 1.0.0:
+Review exactly what will be uploaded:
 
 ```sh
 git status --short
-git tag -a v1.0.0 -m "Forma 1.0.0"
-git push origin v1.0.0
+git add --all
+git diff --cached --stat
+git diff --cached
+git ls-files .github
+git commit -m "Prepare Forma 1.1.0"
+git push origin main
 ```
 
-Create the tag on the reviewed, committed source. Pushing it exposes that tag to the repository's audience and triggers the release workflow.
+Use the appropriate feature branch and review process when collaborating. `git add --all` respects `.gitignore`, including exclusions for binaries, `target/`, archives, and generated checksum manifests. Configure your own commit name and email if Git requests them; the source archive does not supply an author identity.
 
-The workflow builds and checks the ZIP, DEB and RPM distributions, reads the release body from `docs/releases/v1.0.0.md`, then a separate write-enabled job creates a **draft GitHub Release** and attaches those eight package/checksum assets. For later versions, prepare a nonempty `docs/releases/<tag>.md` before tagging. It uses the repository's automatic `GITHUB_TOKEN`; the supplied workflow does not require you to add a personal access token. It does not publish the draft or overwrite an existing release. If a matching release is already public, successful verification is recorded and its existing assets are retained.
+Open the [Actions page](https://github.com/Xy10rs/forma/actions). CI runs on `main` pushes and pull requests. It checks formatting, Python helpers, Rust, both UI languages, generated applications, the tracked example, dependency notices, and the Rust **1.92.0** minimum supported version. Wait for the reviewed source commit's results; the presence of workflow files is not evidence of a completed run.
 
-For an existing remote tag with no release yet, you can start the workflow manually:
+If using the GitHub CLI, authenticate with your existing account through `gh auth login --hostname github.com --git-protocol https --web`. [GitHub's authentication manual](https://cli.github.com/manual/gh_auth_login) describes that flow. A connector can upload the same reviewed source; verify the resulting commit and tree before tagging it.
+
+## 4. Tag the reviewed commit
+
+The tag must equal the Cargo version with a `v` prefix:
 
 ```sh
-gh workflow run release.yml --ref v1.0.0
+git status --short
+git tag -a v1.1.0 -m "Forma 1.1.0"
+git push origin v1.1.0
 ```
 
-The manual run must select the tag, not a branch. A tag/version mismatch is rejected. Use this as an alternative or a retry after investigating a failed run, rather than launching duplicate runs. If a draft already exists, inspect and handle it deliberately; the workflow will not replace it. Do not move a published version tag to different source.
+The **Draft release** workflow accepts tag refs only. It checks the tag against `Cargo.toml`, requires `docs/releases/v1.1.0.md`, builds and verifies ZIP/DEB/RPM assets, and creates a draft with those eight package/checksum files. It uses the automatic `GITHUB_TOKEN`; no separate personal access token is required by the workflow.
 
-The manual command is documented in [gh workflow run](https://cli.github.com/manual/gh_workflow_run).
+For an existing tag with no release yet, a manual run is available after investigating any previous failure:
 
-## 6. Review the draft and publish when ready
+```sh
+gh workflow run release.yml --ref v1.1.0
+```
 
-Open **Releases** and inspect the draft for `v1.0.0`. Its ready-to-edit body is maintained in [docs/releases/v1.0.0.md](releases/v1.0.0.md).
+Select the tag rather than `main`. The workflow refuses a tag/version mismatch. It does not replace an existing draft. If the matching release is already public, the build and verification still run, and the final step keeps the existing published assets. Do not move a published tag to another commit.
 
-Verify the version, workflow result, attached packages and checksums. Add the separately built AppImage and its matching source companion if they are listed in the release notes. Retain the prominent AI-assistance disclosure in the release body. Test downloaded packages in the intended environment and retain the documented platform limitations. Then choose **Publish release**. Until that step, it remains a draft.
+See [gh workflow run](https://cli.github.com/manual/gh_workflow_run) for the CLI command.
 
-The prepared binary archive and GitHub's automatically generated **Source code** downloads serve different purposes: the latter contain source, not the compiled editor. Keep the Linux binary ZIP attached as a release asset.
+## 5. Complete the draft and publish
 
-`.github/release.yml` groups future generated notes using pull-request labels such as `enhancement`, `bug`, `documentation` and `dependencies`; unmatched changes have a catch-all category. The first release uses the supplied written body. GitHub's [generated release notes](https://docs.github.com/en/repositories/releasing-projects-on-github/automatically-generated-release-notes) are an optional aid for later releases, not a replacement for reviewing the result.
+Open **Releases** and the `v1.1.0` draft. Review its body against [the maintained release notes](releases/v1.1.0.md), preserve the prominent AI disclosure, and add the separately verified AppImage and source companion with their checksum files. A full release has **six distribution files and six checksum sidecars**.
+
+Check the tag's exact commit, workflow conclusions, downloaded filenames, sizes, checksums, package metadata, and the stated compatibility limits. Keep the validation record factual: extraction and startup are distinct from a complete target-system installation; a headless GTK fixture does not cover every desktop service or physical device.
+
+Choose **Publish release** only when the candidate and attached files are ready. Verify that the release is public, that the listed files download, and that the published tag still points to the reviewed commit. GitHub's automatically generated **Source code** archives require compilation; keep the prebuilt Linux distributions attached separately.
+
+For another version, create new assets and a new tag. Historical validation records and prior release notes remain unchanged.

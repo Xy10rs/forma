@@ -71,12 +71,12 @@ build is available with `cargo build --release --locked`. The package name in
 Cargo.toml determines the binary name inside target/debug or target/release.
 If Forma has already built this export, run `./forma_output` directly.
 
-On Vanilla OS / VSO, run the build and the application in the same environment
-as your Rust and GTK development tools. Forma's build.log records build output.
+Build and run in the same environment as your Rust and GTK development tools.
+Forma's build.log records build output.
 
 ## Project and custom code
 
-project.json uses Forma project format v4 and preserves its signal language.
+project.json uses Forma project format v5 and preserves its signal language.
 Open it in Forma to continue editing. Changes to project.json require a rebuild;
 changes to the exported Rust source do not automatically update the editor.
 User labels and source code are preserved exactly as authored.
@@ -112,6 +112,17 @@ app.connect_activate(move |a|{
 adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
 let w=runtime::preview(a,&p,true);
 if std::env::var_os("FORMA_TEST").is_some(){
+    if std::env::var_os("FORMA_EXPECT_WORKFLOWS").is_some(){
+        let mut pending=vec![w.clone().upcast::<gtk::Widget>()];
+        let mut output=false;let mut progress=false;
+        while let Some(widget)=pending.pop(){
+            if let Some(label)=widget.downcast_ref::<gtk::Label>(){output|=label.text()=="Workflow: 42";}
+            if let Some(bar)=widget.downcast_ref::<gtk::ProgressBar>(){progress|=(bar.fraction()-0.25).abs()<0.0001;}
+            let mut child=widget.first_child();while let Some(next)=child{child=next.next_sibling();pending.push(next);}
+        }
+        assert!(output && progress,"Exported workflow startup did not produce expected math/progress results");
+        println!("EXPORTED WORKFLOWS OK");
+    }
     if let Ok(expected)=std::env::var("FORMA_EXPECT_TEXT"){
         let mut pending=vec![w.clone().upcast::<gtk::Widget>()];let mut labels=vec![];
         while let Some(widget)=pending.pop(){

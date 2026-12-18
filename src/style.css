@@ -11,3 +11,5 @@ button.primary, button.primary:hover { background: @accent_bg_color; color: @acc
 entry, spinbutton { border-radius: 7px; }
 .action { font-size: 14px; }
 .layout-selected { outline: 2px solid @accent_color; outline-offset: 2px; }
+.template-card { border: 1px solid alpha(@window_fg_color, 0.12); background: @view_bg_color; }
+.template-card.suggested-action { border-color: @accent_color; background: alpha(@accent_bg_color, 0.18); color: @window_fg_color; }

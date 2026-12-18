@@ -1,5 +1,42 @@
 # Changelog
 
+> **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
+
+## 1.1.0
+
+### Build and inspect useful tools
+
+- A searchable start gallery with ten new working examples: Text toolbox, Tip calculator, Click counter, Session list, JSON inspector, Status dashboard, Progress controller, Delayed echo, Keyword gate, and Unit converter. The six earlier templates and an empty graph remain available.
+- A block library grouped by purpose, with search across names and descriptions.
+- Project search across graphs, text, movement groups, code, and dropdown options; matching results jump to their graph or block.
+- A workflow outline with connection counts and event reachability.
+- Static project checks for structural errors, block configuration, missing connections, unreachable branches, unused results, empty code, and useful configuration hints.
+- Debug preview with a signal monitor, the latest 500 entries, and pause/clear controls. Pausing the log keeps the application running.
+
+### Blocks and runtime
+
+- Twelve new blocks bring the total to 24: Transform text, Format text, Math, Contains, Counter, Delay, Slider, Dropdown, Progress, Multiline input, JSON field, and List.
+- Built-in text case/trim/reverse/statistics, `{value}` formatting, arithmetic, substring filtering, JSON Pointer selection, and delayed events.
+- Counter supports a reserved `reset` input. List supports a Clear button and reserved `clear` input. These values ignore surrounding whitespace and ASCII case.
+- Counter and List state belongs to the current preview/application session; it is not saved as live data in the project.
+- Finite-number checks, visible branch errors, a 1 MiB signal limit, bounded lists, and at most 32 delayed events per graph.
+- Exported applications use the same new block behavior and layout modes.
+
+### Layout and graph editing
+
+- Free placement, vertical flow, and horizontal flow per graph. Vertical order follows top/left positions; horizontal order follows left/top positions.
+- Automatic graph arrangement and fit-to-view, with application layout preserved.
+- Copy/cut/paste of a block or movement group with internal connections, distinct pasted group names, and undo support.
+- Whole-workflow duplication and a destination dropdown for connecting blocks.
+- Added shortcuts: Ctrl+F search, F4 project check, F8 debug preview, Ctrl+Shift+A arrange, Ctrl+0 fit, and canvas-focused Ctrl+C/X/V.
+
+### Upgrade and release notes
+
+- Project format 5 records block configuration and graph layout mode. Formats 1–4 remain readable; saving writes format 5. Preserve an original for older editors.
+- English remains the default; Russian UI, project signal language, existing user content, recovery, and `.bak` saves are preserved.
+- Updated English/Russian guides, built-in help, package instructions, and a detailed workflow reference. AI-assistance disclosure remains prominent.
+- Release verification is recorded in [the 1.1.0 validation document](docs/RELEASE_1.1.0_VALIDATION.md); results from earlier releases are historical.
+
 ## 1.0.0
 
 ### Interface and workflow

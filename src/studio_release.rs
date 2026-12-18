@@ -117,6 +117,15 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
     let menu = gio::Menu::new();
     for (title, name) in [
         ("Recent projects…", "recent"),
+        ("Find in project…", "find"),
+        ("Workflow outline…", "outline"),
+        ("Check project…", "check"),
+        ("Debug preview…", "debug"),
+        ("Arrange graph", "arrange"),
+        ("Fit graph", "fit"),
+        ("Duplicate workflow", "duplicate-page"),
+        ("Copy block or group", "copy-blocks"),
+        ("Paste blocks", "paste-blocks"),
         ("Duplicate block", "duplicate"),
         ("Build environment…", "doctor"),
         ("Build log…", "build-log"),
@@ -167,6 +176,17 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
         s.duplicate_block()
     });
     action(studio, "preview", &["F5"], |s| s.preview_checked());
+    action(studio, "debug", &["F8"], |s| s.debug_checked());
+    action(studio, "check", &["F4"], |s| s.validate_project());
+    action(studio, "find", &["<Primary>f"], |s| s.find_blocks());
+    action(studio, "outline", &[], |s| s.outline());
+    action(studio, "arrange", &["<Primary><Shift>a"], |s| {
+        s.arrange_graph()
+    });
+    action(studio, "fit", &["<Primary>0"], |s| s.fit_graph());
+    action(studio, "duplicate-page", &[], |s| s.duplicate_page());
+    action(studio, "copy-blocks", &[], |s| s.copy_blocks(false));
+    action(studio, "paste-blocks", &[], |s| s.paste_blocks());
     action(studio, "build", &["F6"], |s| s.output(1));
     action(studio, "run", &["F7"], |s| s.run_checked());
     action(studio, "export", &["<Primary><Shift>e"], |s| s.output(0));
@@ -180,7 +200,7 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
             s,
             tr("Keyboard shortcuts"),
             tr(
-                "Ctrl+N  New project\nCtrl+O  Open project\nCtrl+S  Save\nCtrl+Shift+S  Save as\nCtrl+Z  Undo\nCtrl+Shift+Z  Redo\nCtrl+D  Duplicate selected block\nDelete  Delete selected block (canvas focus)\nEscape  Cancel connection\nF5  Preview\nF6  Build\nF7  Build and run\nCtrl+Shift+E  Export source\nF1  Help",
+                "Ctrl+N  New project\nCtrl+O  Open project\nCtrl+S  Save\nCtrl+Shift+S  Save as\nCtrl+Z  Undo\nCtrl+Shift+Z  Redo\nCtrl+D  Duplicate selected block\nCtrl+C / Ctrl+X / Ctrl+V  Copy / cut / paste block or group (canvas focus)\nCtrl+F  Find in project\nCtrl+Shift+A  Arrange graph\nCtrl+0  Fit graph\nF4  Check project\nF8  Debug preview with signal log\nDelete  Delete selected block (canvas focus)\nEscape  Cancel connection\nF5  Preview\nF6  Build\nF7  Build and run\nCtrl+Shift+E  Export source\nF1  Help",
             ),
         );
     });
@@ -190,7 +210,9 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
             .modal(true)
             .program_name("Forma")
             .version(env!("CARGO_PKG_VERSION"))
-            .comments(tr("Build small applications with connected blocks."))
+            .comments(tr(
+                "Build and test useful Linux tools with connected blocks.",
+            ))
             .copyright("© 2026 Forma contributors")
             .license_type(gtk::License::MitX11)
             .logo_icon_name("io.forma.Studio")
@@ -201,10 +223,19 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
     studio.canvas.set_focusable(true);
     let keys = gtk::EventControllerKey::new();
     let weak = Rc::downgrade(studio);
-    keys.connect_key_pressed(move |_, key, _, _| {
+    keys.connect_key_pressed(move |_, key, _, modifiers| {
         let Some(studio) = weak.upgrade() else {
             return glib::Propagation::Proceed;
         };
+        if modifiers.contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+            match key {
+                gtk::gdk::Key::c | gtk::gdk::Key::C => studio.copy_blocks(false),
+                gtk::gdk::Key::x | gtk::gdk::Key::X => studio.copy_blocks(true),
+                gtk::gdk::Key::v | gtk::gdk::Key::V => studio.paste_blocks(),
+                _ => return glib::Propagation::Proceed,
+            }
+            return glib::Propagation::Stop;
+        }
         if key == gtk::gdk::Key::Delete {
             let selected = studio.sel.get();
             if let Some(index) = selected {
@@ -597,10 +628,20 @@ impl Studio {
         dialog.present();
     }
     pub fn preview_checked(self: &Ui) {
+        if !self.valid_snapshot() {
+            return;
+        }
         let studio = self.clone();
         self.trust_code(move || {
             crate::runtime::preview(&studio.app, &studio.p.borrow(), false);
         });
+    }
+    pub fn debug_checked(self: &Ui) {
+        if !self.valid_snapshot() {
+            return;
+        }
+        let studio = self.clone();
+        self.trust_code(move || studio.debug_preview());
     }
     pub fn run_checked(self: &Ui) {
         let studio = self.clone();

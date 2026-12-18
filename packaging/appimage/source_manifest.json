@@ -1,14 +1,14 @@
 {
   "format": 1,
   "application": "Forma",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "architecture": "x86_64",
   "distribution": {
     "name": "Debian",
     "version": "13",
     "codename": "trixie"
   },
-  "source_date_epoch": 1797465600,
+  "source_date_epoch": 1797552000,
   "scope": "Original sources, distribution patches/build recipes, and notices for the native libraries/resources and runtime bundled in the pinned AppImage. Forma/Rust inputs are in the accompanying Forma source archive.",
   "packages": [
     {

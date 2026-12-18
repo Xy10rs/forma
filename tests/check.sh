@@ -15,6 +15,7 @@ for language in ru en; do
     cat "$log"
     grep -q '^SMOKE OK' "$log"
     grep -q '^RELEASE WORKFLOW OK' "$log"
+    grep -q '^WORKFLOW FEATURES OK' "$log"
     sample=$(sed -n 's/^EXPORT //p' "$log")
-    PATH="$desktop_path" FORMA_EXPECT_TEXT=ПРОВЕРКА "$python" tests/display.py "$sample/forma_output"
+    PATH="$desktop_path" FORMA_EXPECT_TEXT=ПРОВЕРКА FORMA_EXPECT_WORKFLOWS=1 "$python" tests/display.py "$sample/forma_output"
 done

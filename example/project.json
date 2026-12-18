@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "language": "en",
   "name": "Forma · appearance and code",
   "kind": 1,
@@ -5827,6 +5827,300 @@
           2
         ]
       ]
+    },
+    {
+      "name": "Workflow export check",
+      "nodes": [
+        {
+          "kind": 0,
+          "text": "21",
+          "x": 24.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 24,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "trim",
+            "number": 1.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        },
+        {
+          "kind": 14,
+          "text": "Double",
+          "x": 256.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 24,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "multiply",
+            "number": 2.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        },
+        {
+          "kind": 13,
+          "text": "Workflow: {value}",
+          "x": 488.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 24,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "trim",
+            "number": 1.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        },
+        {
+          "kind": 2,
+          "text": "Waiting",
+          "x": 720.0,
+          "y": 24.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 24,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "trim",
+            "number": 1.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        },
+        {
+          "kind": 18,
+          "text": "Exported slider",
+          "x": 24.0,
+          "y": 160.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 84,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "trim",
+            "number": 25.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        },
+        {
+          "kind": 20,
+          "text": "Exported progress",
+          "x": 256.0,
+          "y": 160.0,
+          "group": "",
+          "layout": {
+            "left": 24,
+            "top": 144,
+            "width": 0,
+            "height": 0,
+            "accent": false
+          },
+          "appearance": {
+            "background": "",
+            "foreground": "",
+            "border": "",
+            "radius": 8,
+            "border_width": 1,
+            "font_size": 14,
+            "bold": false,
+            "style": 0,
+            "wrap": true,
+            "align": 0,
+            "image": [],
+            "image_name": "",
+            "image_size": 32,
+            "image_only": false
+          },
+          "code": "",
+          "config": {
+            "operation": "trim",
+            "number": 1.0,
+            "minimum": 0.0,
+            "maximum": 100.0,
+            "step": 1.0,
+            "delay_ms": 500,
+            "options": [
+              "Option 1",
+              "Option 2",
+              "Option 3"
+            ],
+            "max_items": 100
+          }
+        }
+      ],
+      "links": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          4,
+          5
+        ]
+      ],
+      "layout_mode": 1
     }
   ]
 }

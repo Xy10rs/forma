@@ -2,62 +2,75 @@
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
-**Build small Linux applications with connected blocks and a visual layout editor.**
+**Build useful Linux tools with connected blocks, and see how they work before exporting them.**
 
-Forma is a GTK4 application written in Rust. Connect events and data, arrange the resulting interface, preview it, and export an independent Rust project or build a native executable.
+Forma is a Rust and GTK4 application for making small desktop tools. Start with a working template, change its inputs and behavior, choose a layout, and inspect the running signals. Export an independent Rust project or build a native executable when the result is ready.
 
-[Русское руководство](README.ru.md) · [Installation](docs/INSTALL.md) · [Contributing](CONTRIBUTING.md) · [Changelog](CHANGELOG.md)
+[Русское руководство](README.ru.md) · [Workflow guide](docs/WORKFLOWS.md) · [Installation](docs/INSTALL.md) · [Packages](docs/PACKAGES.md) · [Changelog](CHANGELOG.md)
 
-![Forma 1.0 editor in English, with a Button–State–Text graph and the appearance inspector](editor.png)
+## From an idea to a working tool
 
-## Features
+1. Press **Ctrl+N** and choose a template such as **Text toolbox**, **Tip calculator**, **Session list**, or **JSON inspector**. The gallery includes **16 templates and an empty graph**.
+2. Open **Preview** with **F5** and try the controls. **F8** also opens a signal monitor so you can follow inputs, transformations, conditions, and errors.
+3. Find a block in the searchable library and configure it in the inspector. Connect it through the graph ports or the destination dropdown.
+4. Press **F4** to check the project. Select a reported problem to jump to its graph or block, then run the check again after editing.
+5. Choose **Free placement**, **Vertical flow**, or **Horizontal flow** for each application tab. Use **Layout** for positions or flow order and **Appearance…** for the visual style.
+6. Save the project. Use **F6** to build, **F7** to build and run, or **Ctrl+Shift+E** to export its source.
 
-- **Visual behavior:** twelve block types, branching connections and graph validation that rejects cycles.
-- **Separate layout editing:** position visible widgets without changing the behavior graph. Preview changes before building.
-- **Appearance controls:** colors, borders, button styles, embedded images, fonts, wrapping and minimum widget sizes. [Appearance preview](customization.png).
-- **Python and Rust blocks:** send text through standard input and pass standard output to the next block.
-- **English and Russian:** English is the default; project signal language is preserved independently of the editor language. Dark, Light and System themes are available.
-- **Project protection:** atomic JSON saves, a previous-version `.bak`, recovery records and ten recent files.
-- **Source export and diagnostics:** build independent applications, inspect environment problems, and open build logs.
-- **Linux packaging:** Debian, Fedora and AppImage downloads, plus desktop-menu integration.
+A preview runs a snapshot of the project. Reopen it after changing the design. The [workflow guide](docs/WORKFLOWS.md) covers every block, the ten new templates, debugging, graph reuse, and migration from earlier versions.
 
-## Run a binary release
+## What is new in 1.1
 
-Choose a Linux x86-64 download from [Releases](https://github.com/Xy10rs/forma/releases):
+- **24 block types.** Text transformations, formatting, arithmetic, substring conditions, counters, delayed events, JSON fields, sliders, dropdowns, progress bars, multiline input, and session lists join the original blocks.
+- **A template gallery.** Ten new examples cover text utilities, calculations, lists, JSON inspection, dashboards, controls, and event filtering. The six earlier examples remain available.
+- **Tools for larger projects.** Search values, names, groups, options, and code across graphs; jump from the outline; arrange connected blocks; fit the graph to the editor.
+- **Reusable graph fragments.** Copy, cut, and paste a block or movement group with its internal connections. Duplicate a whole workflow to create another application tab.
+- **Checks and observable behavior.** Static checks identify invalid connections and offer useful suggestions. The debug preview keeps the latest 500 signal entries, with pause and clear controls.
+- **Layouts that follow the window.** Vertical and horizontal flow complement precise free placement. Graph arrangement and application layout remain separate.
+
+Appearance controls include colors, borders, button styles, embedded images, fonts, wrapping, and minimum sizes. English is the default; Russian and Dark, Light, and System themes are available. Atomic saves, a previous-version `.bak`, session recovery, and ten recent files protect project work.
+
+![Forma 1.1 editing the Text toolbox workflow](editor.png)
+
+The Text toolbox template connects one input to text transformations, a word count, and a character count. The searchable block library and inspector keep its behavior visible while you edit.
+
+![Forma 1.1 template gallery](docs/templates.png)
+
+Start with a working tool in the template gallery. See the [workflow guide](docs/WORKFLOWS.md) for examples, block behavior, and debugging.
+
+## Downloads
+
+Choose a **Linux x86-64** package from [Releases](https://github.com/Xy10rs/forma/releases). The 1.1.0 distributions use these filenames:
 
 | Format | Download | Use |
 | --- | --- | --- |
-| Debian | [forma_1.0.0-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.0.0/forma_1.0.0-1_amd64.deb) | System package for Debian 13. |
-| Fedora | [forma-1.0.0-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.0.0/forma-1.0.0-1.x86_64.rpm) | System package targeting Fedora 44 and 45. |
-| AppImage | [Forma-1.0.0-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-x86_64.AppImage) | Portable editor with bundled GTK/Libadwaita runtime libraries. |
-| ZIP | [Forma-1.0.0-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-linux-x86_64.zip) | Extractable editor, examples, source and notices; uses system GTK libraries. |
-| Source | [Forma-1.0.0-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.0.0/Forma-1.0.0-source.zip) | Build the application yourself. |
+| Debian | [forma_1.1.0-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.1.0/forma_1.1.0-1_amd64.deb) | System package targeting Debian 13. |
+| Fedora | [forma-1.1.0-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.1.0/forma-1.1.0-1.x86_64.rpm) | System package targeting Fedora 44 and 45. |
+| AppImage | [Forma-1.1.0-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.1.0/Forma-1.1.0-x86_64.AppImage) | Portable editor with bundled GTK/Libadwaita libraries; host glibc 2.39 or newer. |
+| ZIP | [Forma-1.1.0-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.1.0/Forma-1.1.0-linux-x86_64.zip) | Editor, example, source, and notices; uses installed GTK libraries. |
+| Source | [Forma-1.1.0-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.1.0/Forma-1.1.0-source.zip) | Source for a local build. |
 
-Each download has a matching `.sha256` file. [Package installation and compatibility](docs/PACKAGES.md) covers Debian/Fedora commands, AppImage requirements, the FUSE-free extraction fallback, removal and verification. The AppImage's native-library source companion is supplied in the same release.
+Each distribution has a matching `.sha256` file. The AppImage's corresponding native-library sources are supplied as `Forma-1.1.0-AppImage-sources.tar.xz`. [Package installation and compatibility](docs/PACKAGES.md) explains dependencies, verification, removal, and AppImage extraction when FUSE is unavailable.
 
-For the ZIP, extract the whole archive into a permanent folder, open a terminal there, and run:
+For the ZIP, extract the complete archive, open a terminal in its folder, and run:
 
 ```sh
 ./forma --doctor
 ./forma
 ```
 
-Keep `forma`, `bin/`, `scripts/` and `assets/` together. The archive contains the native editor at `bin/forma-studio`. GitHub's automatically generated **Source code** downloads and a source checkout do not contain that executable.
-
-Compatible GTK4 and Libadwaita runtime libraries are required. Native compilers and development packages are needed when building applications; they are not bundled. `--doctor` reports the environment and missing build tools.
-
-To select Russian or open the included example:
+Keep `forma`, `bin/`, `scripts/`, and `assets/` together. The prebuilt editor is `bin/forma-studio`; GitHub's automatic **Source code** downloads and a source checkout require a build. To select Russian or open the example:
 
 ```sh
 ./forma --language ru
 ./forma example/project.json
 ```
 
+Debian and Fedora packages install a desktop-menu entry. For a ZIP or local build, `./install-desktop.sh` adds an entry for the current user. Keep the application folder in place; rerun the installer if it moves. `./uninstall-desktop.sh` removes the managed entry and icon while retaining projects and application files.
+
 ## Build from source
 
-Clone this repository using its **Code** button, or extract the prepared source archive. Open the folder containing `Cargo.toml` before running the commands below.
-
-The source requires Rust **1.92 or newer**, a C compiler/linker available as `cc`, `pkg-config`, GTK4 development files with API **4.6 or newer**, and Libadwaita development files. Development and CI are pinned to **Rust 1.100.1** in `rust-toolchain.toml`. Python 3 is used by the tests, installer and Python code blocks.
+The source requires **Rust 1.92 or newer**, a C compiler/linker available as `cc`, `pkg-config`, GTK4 development files with API **4.6 or newer**, and Libadwaita development files. Development and CI use **Rust 1.100.1**, pinned in `rust-toolchain.toml`. Python 3 is used by tests, installation helpers, and Python blocks.
 
 On a conventional Ubuntu/Debian development system:
 
@@ -66,9 +79,7 @@ sudo apt update
 sudo apt install build-essential pkg-config libgtk-4-dev libadwaita-1-dev python3
 ```
 
-See [the installation guide](docs/INSTALL.md) for distribution packages and container environments.
-
-Build the editor and place it where the launcher expects it:
+In the directory containing `Cargo.toml`:
 
 ```sh
 cargo build --locked --release
@@ -78,99 +89,68 @@ cp target/release/forma bin/forma-studio
 ./forma --native
 ```
 
-For development, `cargo run --locked -- --language en` starts the editor directly. The first build needs network access to the locked Rust dependencies or a populated Cargo cache. Source code and development files are separate from the system's installed runtime libraries; an older distribution may require a local build even when it supports the enabled GTK API.
+For development, use `cargo run --locked -- --language en`. The first build needs access to the locked Cargo dependencies or a populated cache. See [INSTALL.md](docs/INSTALL.md) for other distributions and environment setup.
 
-## Desktop installation
+## Projects, language, and migration
 
-The Debian and Fedora packages install a desktop-menu entry automatically. For a ZIP download or a local build, add Forma to the current user's application menu with:
+Forma 1.1 writes **project format 5**, including block configuration and the layout mode of each graph. It reads formats **1–4**. Earlier Forma versions cannot read format 5, so keep an original file when an older editor must still use it. A manual save preserves the previous saved bytes in `.bak`; subsequent saves replace that backup.
 
-```sh
-./install-desktop.sh
-```
+Projects retain their own signal language. Changing the editor language does not translate project names, labels, options, conditions, or code. A Russian Switch still sends `Да` and `Нет`; an English project uses `Yes` and `No`. Formats 1–3 retain their original Russian signal semantics. Interface language changes in Settings apply after restarting.
 
-Keep the folder in place, or rerun the installer after moving it. `./uninstall-desktop.sh` removes the managed menu entry and icon while keeping projects, settings and application files. See [INSTALL.md](docs/INSTALL.md) for detailed environment and library setup.
+Manual saves replace JSON atomically. Unsaved work is recorded for recovery approximately every ten seconds; recovery restores the project, without undo history. A saved project contains its design and configuration. Counter values, List entries, preview inputs, and debug logs live only in the current preview or application session.
 
-## Make a first project
+## Export and code blocks
 
-1. Create an **Application** with the starting template.
-2. Open **Preview** and press **Start**.
-3. Select a block to change its value in the inspector.
-4. Open **Layout**, move visible elements, and choose **Apply**.
-5. Use **Appearance…** for colors, sizes, text and button images.
-6. Save the JSON project, then choose **Build**, **Run** or **Export**.
+Build and Run export a snapshot under `$XDG_DATA_HOME/forma`, normally `~/.local/share/forma`. A source export contains the JSON project, Rust source, `Cargo.toml`, and `Cargo.lock`; a successful build adds `forma_output` and `build.log`. Exported applications include the same block behavior and page layouts. Changes made directly to exported Rust source stay in that exported project.
 
-Graph positions and application positions are independent. Each graph becomes an application tab. The graph picker provides an empty graph and six templates: Greeting, Text input, Switch setting, Clock and network, Python processing, and Rust processing.
+Building generated applications requires Rust/Cargo, `cc`, `pkg-config`, and GTK/Libadwaita development files in the same environment. They are required even when Forma itself runs from an AppImage. `./forma --doctor` reports detected tools; the editor also exposes environment details and build logs.
 
-The twelve block types are On open, Button, Text, State, Equals, Clock, Network, Switch, Notification, Text input, Python and Rust. A signal can branch to multiple destinations; cycles are rejected.
+Python blocks use the available `python3` interpreter and its installed modules. Inline Rust accepts a complete `main` program using the standard library. Both receive stdin and return stdout; external Rust crates are outside the inline runner's scope. Preview, debug preview, and Run ask for consent when a project contains code. The code editor's **Test code** action is explicit. Approved code runs with the current user's permissions.
 
-## Projects, language and recovery
-
-Manual saves replace the JSON atomically and keep the previous saved bytes in `project.json.bak`. Export and recovery do not overwrite that manual backup. While there are unsaved changes, a session recovery record is written approximately every ten seconds. Interrupted sessions can be offered for restoration; undo history is not restored.
-
-Project format **4** stores the project's signal language. Formats 1–3 remain readable and default to their original Russian semantics. Changing the interface to English does not translate user-authored names, labels, conditions or code. For example, a Russian Switch continues to emit `Да` and `Нет`. Saving writes format 4; keep an original or `.bak` when an older editor must still read it.
-
-Interface language changes made in Settings apply after restart. English and Dark are the defaults.
-
-## Build and code execution
-
-Build and Run first export a snapshot under `$XDG_DATA_HOME/forma`, normally `~/.local/share/forma`. A source export contains the JSON snapshot, Rust source, `Cargo.toml` and `Cargo.lock`. Building adds `build.log` and, on success, the `forma_output` executable. You can edit the exported source and use `cargo run --locked`; those edits are not imported back into the visual graph.
-
-Cargo and rustc are found through `PATH`, `$CARGO_HOME/bin` and `$HOME/.cargo/bin`. Use the editor's environment report or `./forma --doctor` for diagnostics. Builds stop after twenty minutes or when the log exceeds 16 MiB.
-
-Python blocks use the available `python3` interpreter and its installed modules. Inline Rust expects a complete program with `main` and the standard library; external crates are not supported. Code receives stdin and returns stdout. Execution is limited to ten seconds, inline Rust compilation to thirty seconds, combined stdout/stderr to 1 MiB, and pending code events to 32 per graph.
-
-Preview and Run ask for consent before executing a project that contains code. The code editor's Test code button is a separate explicit action. Approved code runs with your account's file and network permissions; generated applications execute their embedded logic when events occur. See [SECURITY.md](SECURITY.md) for vulnerability reporting.
-
-## Commands and shortcuts
-
-```sh
-./forma --help
-./forma --version
-./forma --doctor
-./forma --language en
-./forma --language ru "projects/My interface.json"
-```
+## Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
-| `Ctrl+N` / `Ctrl+O` | New / Open |
+| `Ctrl+N` / `Ctrl+O` | New project / Open |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save / Save as |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
-| `Ctrl+D` | Duplicate selected block |
-| `Delete` | Delete selected block while the canvas has focus |
-| `F5` / `F6` / `F7` | Preview / Build / Build and run |
-| `Ctrl+Shift+E` / `F1` | Export / Help |
+| `Ctrl+F` | Find in project |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` | Copy / cut / paste a block or movement group while the canvas has focus |
+| `Ctrl+D` / `Delete` | Duplicate a block / delete the selected block; Delete requires canvas focus |
+| `Ctrl+Shift+A` / `Ctrl+0` | Arrange graph / Fit graph |
+| `F4` | Check project |
+| `F5` / `F8` | Preview / Debug preview with signal monitor |
+| `F6` / `F7` | Build / Build and run |
+| `Ctrl+Shift+E` / `F1` | Export source / Help |
 
 ## Scope and limits
 
 | Resource | Limit |
 | --- | --- |
 | Project or recovery JSON | 32 MiB, including embedded data |
-| One image before JSON encoding | 5 MiB |
-| Graphs per project | 128 |
-| Blocks | 2,000 per graph; 10,000 per project |
-| Connections per graph | 8,000 |
+| Individual image before JSON encoding | 5 MiB |
+| Project size | 128 graphs; 2,000 blocks per graph; 10,000 blocks per project; 8,000 connections per graph |
+| Text signal | 1 MiB; 16 MiB cumulative processing budget per event |
+| Delay | 0–60,000 ms; at most 32 pending delayed events per graph |
+| List | 1–1,000 entries, with a 1 MiB display budget; 100 entries by default |
+| Signal monitor | Latest 500 entries; long values are shortened for display |
+| Python / inline Rust | 10 seconds execution; 30 seconds Rust compilation; 1 MiB combined stdout/stderr; 32 pending code events per graph |
+| Application build | 20 minutes; 16 MiB build log |
 
-Image bytes can take substantially more space after JSON encoding. Layout uses explicit positions and sizes; adaptive layout is not provided. Text height is a minimum, so wrapped text can grow taller. State carries an event value, not a persistent database.
+Connections form an acyclic graph. Counter and List state is session-only. Flow modes arrange controls in a single vertical or horizontal sequence; free placement uses explicit positions and minimum sizes. Application, Shell, Widget, and Extension projects run as their own GTK windows. Shell mode opens full screen, Widget uses a compact window, and Extension remains an independent application process.
 
-Application, Shell, Widget and Extension projects run as their own GTK windows. Shell opens full screen, Widget uses a compact window, and Extension remains an independent process. These modes do not provide a desktop compositor, login session, kernel integration or GNOME/KDE plugin system.
+## Development and release verification
 
-## Development and releases
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development. GitHub Actions checks formatting, Rust and Python tests, both interface languages, generated applications, dependency notices, and Rust 1.92 compatibility. The [1.1.0 validation record](docs/RELEASE_1.1.0_VALIDATION.md) records actual results as they are verified; the [Actions page](https://github.com/Xy10rs/forma/actions) shows hosted runs. The earlier [1.0 release record](docs/RELEASE_CHECKLIST.md) and [package validation](docs/PACKAGING_VALIDATION.md) remain historical evidence.
 
-[CONTRIBUTING.md](CONTRIBUTING.md) describes the source workflow and checks. GitHub Actions is configured for Ubuntu 24.04, Rust 1.100.1, both interface languages and a separate Rust 1.92.0 minimum-version check. Hosted workflow results exist only after the repository is pushed and the workflows run.
-
-The [preparation checks](docs/GITHUB_VALIDATION.md), [1.0.0 validation record](docs/RELEASE_CHECKLIST.md) and [package validation](docs/PACKAGING_VALIDATION.md) document local checks. Hosted results are available in [GitHub Actions](https://github.com/Xy10rs/forma/actions). The GTK fixture exercises rendering and application behavior without physical input or system portals; desktop integration still needs target-system validation.
-
-To build and check both release archives locally, use the [maintainer environment](CONTRIBUTING.md#development-environment), including Python 3.11 or newer:
+With the maintainer environment and Python 3.11 or newer:
 
 ```sh
 sh scripts/build_release.sh
 ```
 
-The default output directory is `dist/`; an optional first argument selects another directory. The script builds the editor and example, runs the checks, refreshes dependency notices, and produces binary/source ZIP files with `.sha256` sidecars. Native executables and generated archives are excluded from source control.
-
-Maintainers can follow [the GitHub release guide](docs/GITHUB_RELEASE.md) or [the Russian first-publish guide](docs/GITHUB_RELEASE.ru.md). A version tag prepares a **draft** release; the owner reviews the assets before publishing.
+For ZIP, source, Debian, and RPM assets together, install the native packaging tools and use `FORMA_NATIVE_PACKAGES=1 sh scripts/build_release.sh dist`. AppImage and its source companion have a separate documented build. Follow the [release guide](docs/GITHUB_RELEASE.md) or [Russian release guide](docs/GITHUB_RELEASE.ru.md). Version tags create a draft; publication follows review of the actual checks and assets.
 
 ## License
 
-Forma's application source is licensed under [MIT](LICENSE). Dependencies keep their original licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `licenses/`. System GTK4 and Libadwaita libraries are dynamically linked and supplied by the operating system.
+Forma's application source uses the [MIT license](LICENSE). Dependencies retain their original licenses; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and `licenses/`. Native-library notices and corresponding sources accompany the AppImage.

@@ -14,6 +14,7 @@ for language in ru en; do
     FORMA_APP_DATA_DIR="$state/$language/appdata" FORMA_LANG="$language" FORMA_STATE_DIR="$state/$language" PATH="$desktop_path" "$python" tests/display.py "$binary" >"$log"
     cat "$log"
     grep -q '^SMOKE OK' "$log"
+    grep -q '^ONBOARDING FEATURES OK' "$log"
     grep -q '^RELEASE WORKFLOW OK' "$log"
     grep -q '^WORKFLOW FEATURES OK' "$log"
     grep -q '^PERSISTENT DATA FEATURES OK' "$log"

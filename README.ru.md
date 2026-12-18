@@ -8,6 +8,14 @@ Forma объединяет редактор экранов, дерево объ�
 
 [English](README.md) · [Руководство по студии](docs/STUDIO.ru.md) · [Блоки и данные](docs/WORKFLOWS.md) · [Установка](docs/INSTALL.md) · [Пакеты](docs/PACKAGES.md)
 
+## Первый запуск и язык
+
+При первом графическом запуске выбери **English** или **Русский** до открытия редактора. Затем короткий тур подсветит основные части интерфейса. Есть кнопки перехода назад, продолжения и пропуска.
+
+Приветствие и тур появляются автоматически **только один раз для профиля**, даже если их пропустить, закрыть или прервать первый запуск. Обновление существующего профиля не запускает их заново. Повторить тур можно через **Настройки → Пройти тур**; проект при этом не меняется. Выбранный язык сохраняется. Последующая смена языка в настройках применяется после перезапуска.
+
+В 1.3.1 также исправлена привязка бинарного ZIP к версии Rust. Если в ZIP версии 1.3.0 появляется ошибка об отсутствующем Rust 1.100.1, примените [короткое исправление](docs/INSTALL.md#rust-toolchains-in-prebuilt-downloads).
+
 ## Начало работы
 
 1. Открой **Studio project / Проект студии** — он выбран при первом запуске и доступен через **Ctrl+N**. В нём два экрана, вложенные контейнеры, сохранённые данные, действия, привязки и компонент.
@@ -41,17 +49,17 @@ Forma объединяет редактор экранов, дерево объ�
 
 ## Загрузка
 
-Выбери пакет для **Linux x86-64** в [Releases](https://github.com/Xy10rs/forma/releases). Для 1.3.0 используются следующие имена:
+Выбери пакет для **Linux x86-64** в [Releases](https://github.com/Xy10rs/forma/releases). Для 1.3.1 используются следующие имена:
 
 | Формат | Файл | Назначение |
 | --- | --- | --- |
-| Debian | [forma_1.3.0-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.3.0/forma_1.3.0-1_amd64.deb) | Системный пакет с целевой версией Debian 13. |
-| Fedora | [forma-1.3.0-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.3.0/forma-1.3.0-1.x86_64.rpm) | Системный пакет с целевыми версиями Fedora 44 и 45. |
-| AppImage | [Forma-1.3.0-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-x86_64.AppImage) | Редактор со встроенными GTK/Libadwaita; нужен glibc 2.39 или новее на основной системе. |
-| ZIP | [Forma-1.3.0-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-linux-x86_64.zip) | Программа, пример, исходники и лицензии; нужны совместимые системные библиотеки GTK. |
-| Исходники | [Forma-1.3.0-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-source.zip) | Самостоятельная сборка программы. |
+| Debian | [forma_1.3.1-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.3.1/forma_1.3.1-1_amd64.deb) | Системный пакет с целевой версией Debian 13. |
+| Fedora | [forma-1.3.1-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.3.1/forma-1.3.1-1.x86_64.rpm) | Системный пакет с целевыми версиями Fedora 44 и 45. |
+| AppImage | [Forma-1.3.1-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-x86_64.AppImage) | Редактор со встроенными GTK/Libadwaita; нужен glibc 2.39 или новее на основной системе. |
+| ZIP | [Forma-1.3.1-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-linux-x86_64.zip) | Программа, пример, исходники и лицензии; нужны совместимые системные библиотеки GTK. |
+| Исходники | [Forma-1.3.1-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-source.zip) | Самостоятельная сборка программы. |
 
-У каждого файла есть контрольная сумма `.sha256`. Исходники встроенных библиотек AppImage находятся в `Forma-1.3.0-AppImage-sources.tar.xz`. [Руководство по пакетам](docs/PACKAGES.md) содержит команды установки и удаления, проверку сумм, требования и способ запуска AppImage без FUSE.
+У каждого файла есть контрольная сумма `.sha256`. Исходники встроенных библиотек AppImage находятся в `Forma-1.3.1-AppImage-sources.tar.xz`. [Руководство по пакетам](docs/PACKAGES.md) содержит команды установки и удаления, проверку сумм, требования и способ запуска AppImage без FUSE.
 
 Для ZIP распакуй весь архив и открой терминал в его папке:
 
@@ -157,7 +165,7 @@ Python использует доступный `python3` и установлен
 
 ## Разработка и проверка выпуска
 
-Окружение и рабочие команды описаны в [CONTRIBUTING.md](CONTRIBUTING.md). GitHub Actions проверяет форматирование, Rust/Python, оба языка, экспорт, лицензии зависимостей и совместимость с Rust 1.92. Фактические результаты новой версии записываются в [отчёт 1.3.0](docs/RELEASE_1.3.0_VALIDATION.md) и доступны в [Actions](https://github.com/Xy10rs/forma/actions). [Проверка 1.0](docs/RELEASE_CHECKLIST.md) и [проверка прежних пакетов](docs/PACKAGING_VALIDATION.md) остаются историческими записями.
+Окружение и рабочие команды описаны в [CONTRIBUTING.md](CONTRIBUTING.md). GitHub Actions проверяет форматирование, Rust/Python, оба языка, экспорт, лицензии зависимостей и совместимость с Rust 1.92. Фактические результаты новой версии записываются в [отчёт 1.3.1](docs/RELEASE_1.3.1_VALIDATION.md) и доступны в [Actions](https://github.com/Xy10rs/forma/actions). [Проверка 1.0](docs/RELEASE_CHECKLIST.md) и [проверка прежних пакетов](docs/PACKAGING_VALIDATION.md) остаются историческими записями.
 
 Для полной сборки ZIP нужен Python 3.11 или новее и окружение сопровождающего:
 

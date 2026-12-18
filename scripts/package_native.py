@@ -34,16 +34,16 @@ from package_release import (
 APP_ID = "io.forma.Studio"
 HOMEPAGE = "https://github.com/Xy10rs/forma"
 MAINTAINER = "Xy10rs <370499153+Xy10rs@users.noreply.github.com>"
-BASELINE = {"glibc": "2.41", "gtk4": "4.18", "libadwaita": "1.7", "glib": "2.84", "cairo": "1.18"}
+BASELINE = {"glibc": "2.41", "gtk4": "4.18", "libadwaita": "1.7", "glib": "2.84", "cairo": "1.18", "graphene": "1.10.8"}
 KNOWN_LIBRARIES = {
     "libadwaita-1.so.0", "libgtk-4.so.1", "libcairo.so.2", "libgio-2.0.so.0",
-    "libgobject-2.0.so.0", "libglib-2.0.so.0", "libgcc_s.so.1", "libc.so.6",
+    "libgobject-2.0.so.0", "libglib-2.0.so.0", "libgraphene-1.0.so.0", "libgcc_s.so.1", "libc.so.6",
     "ld-linux-x86-64.so.2", "libm.so.6", "libpthread.so.0", "libdl.so.2", "librt.so.1",
 }
 DEB_DEPENDS = (
     "libc6 (>= 2.41), libgcc-s1, libgtk-4-1 (>= 4.18), "
     "libadwaita-1-0 (>= 1.7), libglib2.0-0t64 (>= 2.84), "
-    "libcairo2 (>= 1.18), hicolor-icon-theme"
+    "libcairo2 (>= 1.18), libgraphene-1.0-0 (>= 1.10.8), hicolor-icon-theme"
 )
 DESKTOP = f"""[Desktop Entry]
 Version=1.0
@@ -261,6 +261,7 @@ Requires: gtk4 >= 4.18
 Requires: libadwaita >= 1.7
 Requires: glib2 >= 2.84
 Requires: cairo >= 1.18
+Requires: graphene >= 1.10.8
 Requires: hicolor-icon-theme
 Requires: coreutils
 Requires: grep
@@ -300,7 +301,7 @@ tar -xJf "%{{SOURCE0}}" -C "%{{buildroot}}"
     destination = top / "RPMS/x86_64" / f"forma-{package_version}-{release}.x86_64.rpm"
     run(["rpmkeys", "--checksig", "--nosignature", destination], env=env)
     requires = run(["rpm", "--query", "--package", "--requires", destination], env=env, stdout=subprocess.PIPE, text=True).stdout
-    for requirement in ("glibc >= 2.41", "gtk4 >= 4.18", "libadwaita >= 1.7", "glib2 >= 2.84", "libgtk-4.so.1()(64bit)", "libadwaita-1.so.0()(64bit)"):
+    for requirement in ("glibc >= 2.41", "gtk4 >= 4.18", "libadwaita >= 1.7", "glib2 >= 2.84", "graphene >= 1.10.8", "libgtk-4.so.1()(64bit)", "libadwaita-1.so.0()(64bit)", "libgraphene-1.0.so.0()(64bit)"):
         if requirement not in requires.splitlines():
             raise PackagingError(f"RPM dependency generation missed {requirement}")
     return destination

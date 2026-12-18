@@ -261,6 +261,16 @@ pub struct Preferences {
     pub theme: String,
     pub recent_files: Vec<PathBuf>,
     pub last_directory: Option<PathBuf>,
+    /// Consumed before automatic onboarding opens, even if it is not completed.
+    /// A legacy preferences file is evidence of an earlier application launch.
+    #[serde(default = "previous_launch")]
+    pub onboarding_first_launch_seen: bool,
+    pub onboarding_language_chosen: bool,
+    pub onboarding_tour_seen: bool,
+}
+
+fn previous_launch() -> bool {
+    true
 }
 
 impl Default for Preferences {
@@ -270,6 +280,9 @@ impl Default for Preferences {
             theme: "dark".into(),
             recent_files: Vec::new(),
             last_directory: None,
+            onboarding_first_launch_seen: false,
+            onboarding_language_chosen: false,
+            onboarding_tour_seen: false,
         }
     }
 }
@@ -313,12 +326,17 @@ impl Preferences {
     }
 }
 
-/// Missing, unreadable or malformed settings use safe defaults.
+/// Missing, unreadable or malformed settings use safe defaults. An existing
+/// settings path still records prior use, so corruption cannot repeat a tour.
 pub fn read_preferences(path: &Path) -> Preferences {
     let mut preferences = read_bytes(path)
         .ok()
         .and_then(|data| serde_json::from_slice::<Preferences>(&data).ok())
-        .unwrap_or_default();
+        .unwrap_or_else(|| Preferences {
+            onboarding_first_launch_seen: fs::symlink_metadata(path)
+                .map_or_else(|error| error.kind() != io::ErrorKind::NotFound, |_| true),
+            ..Preferences::default()
+        });
     preferences.normalize();
     preferences
 }
@@ -507,7 +525,13 @@ mod tests {
         write_preferences(&path, &preferences).unwrap();
         assert_eq!(read_preferences(&path), preferences);
         fs::write(&path, b"{broken json").unwrap();
-        assert_eq!(read_preferences(&path), Preferences::default());
+        assert_eq!(
+            read_preferences(&path),
+            Preferences {
+                onboarding_first_launch_seen: true,
+                ..Preferences::default()
+            }
+        );
         fs::write(
             &path,
             br#"{"language":"bad","theme":"bad","recent_files":["a","a",""]}"#,
@@ -517,6 +541,97 @@ mod tests {
         assert_eq!(normalized.language, "en");
         assert_eq!(normalized.theme, "dark");
         assert_eq!(normalized.recent_files, vec![PathBuf::from("a")]);
+    }
+
+    #[test]
+    fn legacy_preferences_do_not_repeat_onboarding_and_preserve_existing_settings() {
+        let directory = TestDirectory::new();
+        let path = directory.0.join("preferences.json");
+        let recent = directory.0.join("Existing project.json");
+        let legacy = serde_json::json!({
+            "language": "ru",
+            "theme": "light",
+            "recent_files": [recent],
+            "last_directory": directory.0,
+        });
+        fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let mut preferences = read_preferences(&path);
+        assert_eq!(preferences.language, "ru");
+        assert_eq!(preferences.theme, "light");
+        assert_eq!(preferences.recent_files, vec![recent]);
+        assert_eq!(preferences.last_directory.as_ref(), Some(&directory.0));
+        assert!(preferences.onboarding_first_launch_seen);
+        assert!(!preferences.onboarding_language_chosen);
+        assert!(!preferences.onboarding_tour_seen);
+
+        // Migration preserves prior launches without requiring a language or
+        // tour completion flag introduced by a later application version.
+        write_preferences(&path, &preferences).unwrap();
+        let interrupted = read_preferences(&path);
+        assert!(interrupted.onboarding_first_launch_seen);
+        assert!(!interrupted.onboarding_language_chosen);
+        assert!(!interrupted.onboarding_tour_seen);
+        assert_eq!(interrupted, preferences);
+
+        preferences.onboarding_language_chosen = true;
+        write_preferences(&path, &preferences).unwrap();
+        assert_eq!(read_preferences(&path), preferences);
+        assert!(!read_preferences(&path).onboarding_tour_seen);
+    }
+
+    #[test]
+    fn onboarding_preferences_roundtrip_independently_and_survive_recent_updates() {
+        let directory = TestDirectory::new();
+        let path = directory.0.join("config/preferences.json");
+        for first_launch_seen in [false, true] {
+            for (language_chosen, tour_seen) in
+                [(false, false), (true, false), (false, true), (true, true)]
+            {
+                let mut preferences = Preferences {
+                    language: "ru".into(),
+                    theme: "system".into(),
+                    onboarding_first_launch_seen: first_launch_seen,
+                    onboarding_language_chosen: language_chosen,
+                    onboarding_tour_seen: tour_seen,
+                    ..Preferences::default()
+                };
+                preferences.remember(&directory.0.join("Saved project.json"));
+                write_preferences(&path, &preferences).unwrap();
+                let mut reloaded = read_preferences(&path);
+                assert_eq!(reloaded, preferences);
+                reloaded.remember(&directory.0.join("Another project.json"));
+                write_preferences(&path, &reloaded).unwrap();
+                let reloaded = read_preferences(&path);
+                assert_eq!(reloaded.onboarding_first_launch_seen, first_launch_seen);
+                assert_eq!(reloaded.onboarding_language_chosen, language_chosen);
+                assert_eq!(reloaded.onboarding_tour_seen, tour_seen);
+                assert_eq!(reloaded.language, "ru");
+                assert_eq!(reloaded.theme, "system");
+            }
+        }
+        directory.assert_no_temporary_files();
+    }
+
+    #[test]
+    fn failed_onboarding_save_preserves_existing_preferences() {
+        let directory = TestDirectory::new();
+        let path = directory.0.join("preferences.json");
+        let original = Preferences::default();
+        write_preferences(&path, &original).unwrap();
+        let previous = fs::read(&path).unwrap();
+        let link = directory.0.join("linked-preferences.json");
+        symlink(&path, &link).unwrap();
+        let changed = Preferences {
+            language: "ru".into(),
+            onboarding_first_launch_seen: true,
+            onboarding_language_chosen: true,
+            onboarding_tour_seen: true,
+            ..original.clone()
+        };
+        assert!(write_preferences(&link, &changed).is_err());
+        assert_eq!(fs::read(&path).unwrap(), previous);
+        assert_eq!(read_preferences(&path), original);
+        directory.assert_no_temporary_files();
     }
 
     #[test]

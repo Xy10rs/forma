@@ -1,4 +1,4 @@
-# Third-party notices — Forma 1.3.0
+# Third-party notices — Forma 1.3.1
 
 Forma's own application source is licensed under the [MIT license](LICENSE). This inventory records original notices for the locked Linux x86-64 root application and exported example.
 

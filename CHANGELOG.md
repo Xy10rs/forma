@@ -2,12 +2,25 @@
 
 > **AI assistance disclosure:** Forma's own code, documentation, and release materials were written with the help of artificial intelligence (AI).
 
-## 1.3.0 packaging revision 1
+## 1.3.1
+
+### First launch and interface tour
+
+- Choose English or Russian before the first editor window opens; the selected language applies immediately.
+- An eight-step tour highlights the real Design canvas, object tree, inspector, Logic, Data, Components, Resources and preview control. Back, Next and Skip controls keep it short and optional.
+- Consume automatic onboarding before showing it. Skipping, closing or an interrupted first launch never triggers it again. Existing preference files count as an existing profile and skip automatic onboarding.
+- Replay the tour only through **Settings → Start tour**. The tour leaves the project unchanged and restores the original workspace when it ends.
+- Declare the tour's direct Graphene runtime dependency in Debian/RPM package metadata. The AppImage already includes this library in its verified native bundle.
+- Preserve normal project opening, recovery and project signal language. Command-line diagnostics, version and help do not consume the first graphical launch. A failed settings write leaves the editor usable and reports the error without opening recurring onboarding dialogs.
+
+### Rust toolchain packaging
 
 - Keep the release Rust pin under the inactive name `rust-toolchain.release.toml` in binary ZIPs. Launching the extracted editor or building an application beneath that folder now uses the user's normal rustup selection instead of demanding an uninstalled Rust 1.100.1.
 - Preserve the canonical pin in source archives and explicitly select it for requested release rebuilds. Repackaging an extracted binary bundle remains supported; internal checksums follow the actual archive filenames.
-- Use the inactive pin for the example when creating new native packages. Existing editor executables, project format and Rust minimum (1.92) are unchanged.
+- Use the inactive pin for the example when creating new native packages. The project format remains 7 and the Rust minimum remains 1.92.
 - Add regression coverage for archive contents, reproducible repackaging and isolated rustup toolchain selection. Document the reversible fix for the original 1.3.0 ZIP.
+
+Validation of this release is recorded in [RELEASE_1.3.1_VALIDATION.md](docs/RELEASE_1.3.1_VALIDATION.md).
 
 ## 1.3.0
 

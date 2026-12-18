@@ -6,6 +6,14 @@ Forma is a visual studio for building native Linux applications with GTK4. Its i
 
 [README](../README.md) · [Русское руководство](STUDIO.ru.md) · [Installation](INSTALL.md) · [Graph and storage reference](WORKFLOWS.md)
 
+## First launch and repeatable tour
+
+On the first graphical launch, select English or Russian. The editor opens in that language and offers an eight-step tour through Design, the object tree, properties, Logic, Data, Components, Resources and the preview button. Back and Next move between highlights; Skip ends the tour. The preview step explains F5 without running the project or its custom code.
+
+Automatic onboarding is consumed before the welcome window is shown. It never reopens automatically after skipping, closing, interruption or a later update. Existing profiles bypass it. The only manual replay entry is **Settings → Start tour**. Ending the tour restores the previous workspace and leaves the project, data, selection and undo history intact.
+
+`--help`, `--version` and `--doctor` do not consume the first graphical launch. `--language` and `FORMA_LANG` seed the initial choice; a choice made in the welcome screen applies immediately and is saved. On later launches, explicit command-line or environment language choices retain their normal priority. Changing the interface language never translates an opened project's captions, code or signal values.
+
 ## Try the complete Studio project
 
 The **Studio project** example brings the workspaces together in one application. Its Dashboard and Settings screens include nested layouts, a persistent task list, a profile name, a daily target, notes, navigation buttons, property bindings, and a reusable action row.

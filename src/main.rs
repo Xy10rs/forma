@@ -11,6 +11,8 @@ mod feature_checks;
 mod i18n;
 mod jobs;
 mod model;
+mod onboarding;
+mod onboarding_checks;
 mod project_store;
 mod record_list;
 mod runtime;
@@ -49,6 +51,11 @@ struct Studio {
     app: adw::Application,
     session: studio_release::Session,
     w: gtk::ApplicationWindow,
+    editor_root: Panel,
+    header: gtk::HeaderBar,
+    overlay: gtk::Overlay,
+    tour: RefCell<Option<Rc<onboarding::Tour>>>,
+    onboarding_offered: Cell<bool>,
     p: RefCell<Project>,
     page: Cell<usize>,
     sel: Cell<Option<usize>>,
@@ -1266,7 +1273,7 @@ impl Studio {
 fn read(path: &std::path::Path) -> Result<Project, String> {
     project_store::read_project(path)
 }
-fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
+fn setup(app: &adw::Application, initial_file: Option<PathBuf>, startup: onboarding::Startup) {
     adw::StyleManager::default().set_color_scheme(adw::ColorScheme::ForceDark);
     let css = gtk::CssProvider::new();
     css.load_from_data(include_str!("style.css"));
@@ -1278,20 +1285,33 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         .default_height(820)
         .build();
     let root = Panel::new(Vertical, 0);
-    w.set_child(Some(&root));
+    let overlay = gtk::Overlay::new();
+    overlay.set_child(Some(&root));
+    w.set_child(Some(&overlay));
     let header = gtk::HeaderBar::new();
     w.set_titlebar(Some(&header));
     let left = Panel::new(Horizontal, 4);
     let right = Panel::new(Horizontal, 4);
+    left.set_widget_name("studio-toolbar-left");
+    right.set_widget_name("studio-toolbar-right");
     header.pack_start(&left);
     header.pack_end(&right);
     let brand = label("Forma", "brand");
     left.append(&brand);
     let p = studio_demo::create(i18n::language());
+    let session = studio_release::Session::new();
+    if let Some(preferences) = startup.preferences {
+        session.preferences.replace(preferences);
+    }
     let u = Rc::new(Studio {
         app: app.clone(),
-        session: studio_release::Session::new(),
+        session,
         w: w.clone(),
+        editor_root: root.clone(),
+        header: header.clone(),
+        overlay,
+        tour: Default::default(),
+        onboarding_offered: Cell::new(false),
         saved: RefCell::new(Some(p.clone())),
         p: RefCell::new(p),
         page: Cell::new(0),
@@ -1384,7 +1404,8 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
         tr("Предпросмотр"),
         a,
         a.preview_checked()
-    );
+    )
+    .set_widget_name("studio-preview");
     act!(
         &right,
         "media-playback-start",
@@ -1474,6 +1495,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     center.append(&workspace_bar);
     u.workspace.set_hexpand(true);
     u.workspace.set_vexpand(true);
+    u.workspace.set_widget_name("studio-workspace");
     u.workspace
         .set_transition_type(gtk::StackTransitionType::None);
     center.append(&u.workspace);
@@ -1619,6 +1641,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     inspector.append(&label(tr("ИНСПЕКТОР"), "section"));
     inspector.append(&u.props);
     let ps = gtk::ScrolledWindow::new();
+    ps.set_widget_name("studio-inspector");
     ps.set_hexpand(false);
     ps.set_width_request(290);
     ps.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
@@ -1629,6 +1652,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     root.append(&u.status);
     let a = u.clone();
     w.connect_close_request(move |_| {
+        onboarding::cancel(&a);
         if a.saved.borrow().as_ref() == Some(&*a.p.borrow()) {
             let _ = project_store::remove_recovery(&a.session.recovery_path);
             return glib::Propagation::Proceed;
@@ -1644,13 +1668,20 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     studio_release::install(&u, &header);
     u.refresh();
     w.present();
-    studio_release::startup(&u, initial_file);
+    studio_release::startup_with_onboarding(&u, initial_file, startup.tour);
+    if let Some(notice) = startup.notice {
+        u.msg(&notice);
+    }
     let initial = u.clone();
     glib::idle_add_local_once(move || initial.fit_graph());
     if std::env::var_os("FORMA_TEST").is_some() {
         if let Ok(mode) = std::env::var("FORMA_CAPTURE") {
             glib::timeout_add_local_once(Duration::from_millis(300), move || {
-                feature_checks::capture(&u, &mode)
+                if mode.starts_with("onboarding-") {
+                    onboarding_checks::capture(&u, &mode);
+                } else {
+                    feature_checks::capture(&u, &mode);
+                }
             });
             return;
         }
@@ -1658,6 +1689,7 @@ fn setup(app: &adw::Application, initial_file: Option<PathBuf>) {
     }
 }
 fn smoke(u: Ui, drag: gtk::GestureDrag) {
+    onboarding_checks::run(&u);
     let dialog = u.create();
     let controls = descendants(dialog.upcast_ref());
     let kind = controls
@@ -1966,7 +1998,7 @@ fn main() {
         .application_id("io.forma.Studio")
         .flags(gio::ApplicationFlags::NON_UNIQUE)
         .build();
-    app.connect_activate(move |app| setup(app, options.project.clone()));
+    app.connect_activate(move |app| onboarding::launch(app, options.project.clone()));
     app.connect_shutdown(|_| jobs::terminate_all());
     app.run_with_args(&["forma"]);
 }

@@ -8,6 +8,14 @@ Forma combines a screen editor, an object hierarchy, a logic graph, application 
 
 [Русское руководство](README.ru.md) · [Studio guide](docs/STUDIO.md) · [Block and data reference](docs/WORKFLOWS.md) · [Installation](docs/INSTALL.md) · [Packages](docs/PACKAGES.md) · [Changelog](CHANGELOG.md)
 
+## First launch and language
+
+On your first graphical launch, choose **English** or **Русский** before entering the studio. A short tour then highlights the actual interface. You can go back, continue, or skip it.
+
+The welcome screen and tour appear automatically **only once per profile**, even if you skip, close, or interrupt that first launch. Updating an existing profile does not trigger them. To repeat the tour, open **Settings → Start tour**; it leaves the project unchanged. The selected language is saved. Later language changes in Settings apply after restarting.
+
+Version 1.3.1 also corrects the binary ZIP's Rust toolchain pin. For an existing 1.3.0 ZIP reporting a missing Rust 1.100.1, see the [short fix](docs/INSTALL.md#rust-toolchains-in-prebuilt-downloads).
+
 ## Start in the studio
 
 1. Open Forma's **Studio project**, or choose it with **Ctrl+N**. It has two screens, nested containers, saved data, visual actions, bindings, and a reusable component.
@@ -43,17 +51,17 @@ The [Studio guide](docs/STUDIO.md) explains the new workspaces, event rules, bin
 
 ## Downloads
 
-Choose a **Linux x86-64** package from [Releases](https://github.com/Xy10rs/forma/releases). The 1.3.0 distributions use these filenames:
+Choose a **Linux x86-64** package from [Releases](https://github.com/Xy10rs/forma/releases). The 1.3.1 distributions use these filenames:
 
 | Format | Download | Use |
 | --- | --- | --- |
-| Debian | [forma_1.3.0-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.3.0/forma_1.3.0-1_amd64.deb) | System package targeting Debian 13. |
-| Fedora | [forma-1.3.0-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.3.0/forma-1.3.0-1.x86_64.rpm) | System package targeting Fedora 44 and 45. |
-| AppImage | [Forma-1.3.0-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-x86_64.AppImage) | Portable editor with bundled GTK/Libadwaita libraries; host glibc 2.39 or newer. |
-| ZIP | [Forma-1.3.0-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-linux-x86_64.zip) | Editor, example, source, and notices; uses installed GTK libraries. |
-| Source | [Forma-1.3.0-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.0/Forma-1.3.0-source.zip) | Source for a local build. |
+| Debian | [forma_1.3.1-1_amd64.deb](https://github.com/Xy10rs/forma/releases/download/v1.3.1/forma_1.3.1-1_amd64.deb) | System package targeting Debian 13. |
+| Fedora | [forma-1.3.1-1.x86_64.rpm](https://github.com/Xy10rs/forma/releases/download/v1.3.1/forma-1.3.1-1.x86_64.rpm) | System package targeting Fedora 44 and 45. |
+| AppImage | [Forma-1.3.1-x86_64.AppImage](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-x86_64.AppImage) | Portable editor with bundled GTK/Libadwaita libraries; host glibc 2.39 or newer. |
+| ZIP | [Forma-1.3.1-linux-x86_64.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-linux-x86_64.zip) | Editor, example, source, and notices; uses installed GTK libraries. |
+| Source | [Forma-1.3.1-source.zip](https://github.com/Xy10rs/forma/releases/download/v1.3.1/Forma-1.3.1-source.zip) | Source for a local build. |
 
-Each distribution has a matching `.sha256` file. The AppImage's corresponding native-library sources are supplied as `Forma-1.3.0-AppImage-sources.tar.xz`. [Package installation and compatibility](docs/PACKAGES.md) explains dependencies, verification, removal, and AppImage extraction when FUSE is unavailable.
+Each distribution has a matching `.sha256` file. The AppImage's corresponding native-library sources are supplied as `Forma-1.3.1-AppImage-sources.tar.xz`. [Package installation and compatibility](docs/PACKAGES.md) explains dependencies, verification, removal, and AppImage extraction when FUSE is unavailable.
 
 For the ZIP, extract the complete archive, open a terminal in its folder, and run:
 
@@ -166,7 +174,7 @@ Connections form an acyclic graph. Counter and ordinary List state is session-on
 
 ## Development and release verification
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development. GitHub Actions checks formatting, Rust and Python tests, both interface languages, generated applications, dependency notices, and Rust 1.92 compatibility. The [1.3.0 validation record](docs/RELEASE_1.3.0_VALIDATION.md) records actual results as they are verified; the [Actions page](https://github.com/Xy10rs/forma/actions) shows hosted runs. The earlier [1.0 release record](docs/RELEASE_CHECKLIST.md) and [package validation](docs/PACKAGING_VALIDATION.md) remain historical evidence.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development. GitHub Actions checks formatting, Rust and Python tests, both interface languages, generated applications, dependency notices, and Rust 1.92 compatibility. The [1.3.1 validation record](docs/RELEASE_1.3.1_VALIDATION.md) records actual results as they are verified; the [Actions page](https://github.com/Xy10rs/forma/actions) shows hosted runs. The earlier [1.0 release record](docs/RELEASE_CHECKLIST.md) and [package validation](docs/PACKAGING_VALIDATION.md) remain historical evidence.
 
 With the maintainer environment and Python 3.11 or newer:
 

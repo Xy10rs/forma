@@ -58,6 +58,96 @@ pub fn format_in_language(language: &str, key: &str, arguments: &[&str]) -> Stri
 }
 
 const TRANSLATIONS: &[(&str, &str)] = &[
+    ("Добро пожаловать в Forma", "Welcome to Forma"),
+    (
+        "Создавайте приложения для Linux с помощью визуальных инструментов. Выберите язык интерфейса, затем познакомьтесь с рабочим пространством в коротком туре.",
+        "Create Linux apps with visual tools. Choose your interface language, then take a short tour of your workspace.",
+    ),
+    (
+        "Изменить язык и снова пройти тур можно в настройках. Текст существующих проектов сохраняет свой язык.",
+        "You can change the language and start the tour again in Settings. Existing project text keeps its own language.",
+    ),
+    ("Пройти тур", "Start tour"),
+    ("Пропустить тур", "Skip tour"),
+    ("Тур по интерфейсу", "Guided tour"),
+    (
+        "Познакомьтесь с рабочим пространством ещё раз. Приветствие появляется автоматически только при первом запуске.",
+        "Explore the workspace again. The automatic welcome appears only on the first launch.",
+    ),
+    (
+        "Не удалось сохранить настройки первого запуска. Откройте настройки, чтобы пройти тур.",
+        "First-launch settings could not be saved. Open Settings to start the tour.",
+    ),
+    (
+        "Не удалось сохранить выбранный язык. Он будет действовать в этом сеансе.",
+        "Your language choice could not be saved. It is active for this session.",
+    ),
+    ("Создайте свой экран", "Design your screen"),
+    (
+        "Это интерактивный макет вашего приложения. Добавляйте объекты с панели «Дизайн», выбирайте компоновку и размер области просмотра, затем размещайте элементы интерфейса. Тур только показывает рабочее пространство; ваш проект остаётся без изменений.",
+        "This is the live layout of your app. Add objects from the Design toolbar, choose a layout and viewport, then arrange your interface. The tour only shows the workspace; your project stays unchanged.",
+    ),
+    ("Найдите любой объект", "Find every object"),
+    (
+        "Дерево объектов показывает текущий экран и его контейнеры. Выберите объект здесь или на макете. Выбор родителя и команды перемещения помогут упорядочить объекты, даже если они скрыты или до них трудно добраться.",
+        "The object tree shows the current screen and its containers. Select an object here or on the canvas. Use the parent selector and move controls to organize it, even when it is hidden or hard to reach.",
+    ),
+    ("Настройте под себя", "Make it your own"),
+    (
+        "Инспектор показывает свойства выбранного объекта. Здесь можно изменить его текст, внешний вид, расположение, события и привязки данных. Если ничего не выбрано, отображаются настройки проекта.",
+        "The inspector follows your selection. Edit an object's text, appearance, layout, events and data bindings here. With nothing selected, it shows the project settings.",
+    ),
+    ("Свяжите действия", "Connect what happens"),
+    (
+        "В разделе «Логика» соедините выходной контакт с входным, чтобы задать поведение приложения. Кнопки, условия и вычисления работают без Python. Команда «Проверить проект» поможет найти ошибки в связях перед предпросмотром.",
+        "In Logic, connect an output port to an input port to describe what your app does. Buttons, conditions and calculations work without Python. Check project helps you find broken connections before previewing.",
+    ),
+    ("Добавьте приложению память", "Give your app a memory"),
+    (
+        "В разделе «Данные» хранятся именованные значения: текст, числа, логические значения и списки. Привяжите их к объектам или читайте и изменяйте через логику. Для каждого значения можно выбрать, действует ли оно только в текущем сеансе или сохраняется между запусками.",
+        "Data holds named values such as text, numbers, switches and lists. Bind them to objects or read and update them through logic. Choose whether each value lasts for one session or is saved between runs.",
+    ),
+    ("Используйте готовые части повторно", "Reuse useful parts"),
+    (
+        "Сохраните объект или группу как компонент, затем вставляйте его копии на другие экраны. Компоненты позволяют повторно использовать части интерфейса и их внутреннее поведение, не создавая их каждый раз заново.",
+        "Save an object or a group as a component, then insert copies into other screens. Components help you reuse interface pieces and their internal behavior without rebuilding them each time.",
+    ),
+    (
+        "Храните изображения в проекте",
+        "Keep images with the project",
+    ),
+    (
+        "В разделе «Ресурсы» перечислены изображения, встроенные в проект. Добавляйте или заменяйте изображения в настройках внешнего вида объекта, затем просматривайте их здесь. Встроенные ресурсы передаются вместе с проектом.",
+        "Resources lists images embedded in your project. Add or replace images in an object's appearance settings, then review them here. Embedded resources travel with the project when you share it.",
+    ),
+    (
+        "Попробуйте, когда будете готовы",
+        "Try it when you are ready",
+    ),
+    (
+        "Предпросмотр открывает ваше приложение, чтобы проверить его поведение. Команды «Собрать» и «Запуск» создают исполняемый файл, если доступны инструменты сборки. Завершите тур и попробуйте предпросмотр сами. Повторить тур можно через «Настройки → Пройти тур».",
+        "Preview opens your app so you can try its behavior. Build and Run create an executable when the build tools are available. Finish the tour, then try Preview yourself. You can replay this guide from Settings → Start tour.",
+    ),
+    (
+        "Закрыть тур. Его можно снова запустить в настройках.",
+        "Close the tour. You can start it again in Settings.",
+    ),
+    ("Назад", "Back"),
+    ("Далее", "Next"),
+    ("Завершить", "Finish"),
+    ("{} из {}", "{} of {}"),
+    (
+        "Тур завершён. Повторить его можно через «Настройки → Пройти тур».",
+        "Tour finished. You can replay it in Settings → Start tour.",
+    ),
+    (
+        "Тур закрыт. Повторить его можно через «Настройки → Пройти тур».",
+        "Tour closed. You can replay it in Settings → Start tour.",
+    ),
+    (
+        "Тур закрыт, но не удалось сохранить его настройки.",
+        "Tour closed, but its settings could not be saved.",
+    ),
     (
         "Здесь начинается экран. Добавьте контейнер, затем разместите в нём элементы.",
         "Your screen starts here. Add a container, then place elements inside it.",

@@ -140,6 +140,7 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
         .icon_name("open-menu-symbolic")
         .menu_model(&menu)
         .build();
+    menu_button.set_widget_name("studio-main-menu");
     menu_button.set_tooltip_text(Some(tr("Main menu")));
     header.pack_end(&menu_button);
 
@@ -270,6 +271,10 @@ pub fn install(studio: &Ui, header: &gtk::HeaderBar) {
 }
 
 pub fn startup(studio: &Ui, initial_file: Option<PathBuf>) {
+    startup_with_onboarding(studio, initial_file, false);
+}
+
+pub fn startup_with_onboarding(studio: &Ui, initial_file: Option<PathBuf>, tour: bool) {
     if let Some(error) = &studio.session.recovery_error {
         studio.msg(&format!("{}: {error}", tr("Recovery could not be saved")));
     }
@@ -277,12 +282,21 @@ pub fn startup(studio: &Ui, initial_file: Option<PathBuf>) {
         match project_store::read_project(&path) {
             Ok(project) => studio.reset(project, Some(path)),
             Err(error) => {
-                text_window(studio, tr("Could not open project"), &error);
+                let window = text_window(studio, tr("Could not open project"), &error);
+                let weak = Rc::downgrade(studio);
+                window.connect_close_request(move |_| {
+                    if let Some(studio) = weak.upgrade() {
+                        crate::onboarding::offer(&studio, tour);
+                    }
+                    glib::Propagation::Proceed
+                });
+                return;
             }
         }
-    } else if std::env::var_os("FORMA_TEST").is_none() {
-        studio.offer_recovery();
+    } else if (std::env::var_os("FORMA_TEST").is_none() || tour) && studio.offer_recovery(tour) {
+        return;
     }
+    crate::onboarding::offer(studio, tour);
 }
 
 fn text_window(studio: &Studio, title: &str, text: &str) -> gtk::Window {
@@ -499,7 +513,7 @@ impl Studio {
         dialog.present();
     }
 
-    fn offer_recovery(self: &Ui) {
+    fn offer_recovery(self: &Ui, tour: bool) -> bool {
         let mut candidates = fs::read_dir(recovery_directory())
             .into_iter()
             .flatten()
@@ -526,7 +540,7 @@ impl Studio {
             Some((path, recovery, lease))
         });
         let Some((path, recovery, lease)) = candidate else {
-            return;
+            return false;
         };
         let dialog = gtk::MessageDialog::builder()
             .transient_for(&self.w)
@@ -538,6 +552,7 @@ impl Studio {
                 tr("An earlier session ended before these changes were saved.")
             ))
             .build();
+        dialog.set_widget_name("startup-recovery");
         dialog.add_button(tr("Later"), gtk::ResponseType::Cancel);
         dialog.add_button(tr("Discard recovery"), gtk::ResponseType::Reject);
         dialog.add_button(tr("Restore"), gtk::ResponseType::Accept);
@@ -565,8 +580,10 @@ impl Studio {
                 let _ = project_store::remove_recovery(&path);
                 let _ = fs::remove_file(path.with_extension("lock"));
             }
+            crate::onboarding::offer(&studio, tour);
         });
         dialog.present();
+        true
     }
 
     pub fn duplicate_block(self: &Ui) {
@@ -716,12 +733,13 @@ impl Studio {
         window.present();
     }
 
-    fn settings_dialog(self: &Ui) {
+    pub(crate) fn settings_dialog(self: &Ui) {
         let window = gtk::Window::builder()
             .transient_for(&self.w)
             .title(tr("Settings"))
             .default_width(420)
             .build();
+        window.set_widget_name("forma-settings");
         let content = Panel::new(Vertical, 12);
         padded(&content, 24);
         content.append(&label(tr("Interface language"), "heading"));
@@ -748,8 +766,11 @@ impl Studio {
         content.append(&themes);
         let studio = self.clone();
         languages.connect_selected_notify(move |list| {
-            studio.session.preferences.borrow_mut().language =
-                if list.selected() == 1 { "ru" } else { "en" }.into();
+            {
+                let mut preferences = studio.session.preferences.borrow_mut();
+                preferences.language = if list.selected() == 1 { "ru" } else { "en" }.into();
+                preferences.onboarding_language_chosen = true;
+            }
             studio.save_preferences();
         });
         let studio = self.clone();
@@ -759,6 +780,29 @@ impl Studio {
             apply_theme(theme);
             studio.save_preferences();
         });
+        content.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
+        content.append(&label(tr("Guided tour"), "heading"));
+        let tour_note = label(
+            tr(
+                "Explore the workspace again. The automatic welcome appears only on the first launch.",
+            ),
+            "dim-label",
+        );
+        tour_note.set_wrap(true);
+        content.append(&tour_note);
+        let tour = gtk::Button::with_label(tr("Start tour"));
+        tour.set_widget_name("settings-start-tour");
+        let weak_studio = Rc::downgrade(self);
+        let weak_window = window.downgrade();
+        tour.connect_clicked(move |_| {
+            if let Some(window) = weak_window.upgrade() {
+                window.close();
+            }
+            if let Some(studio) = weak_studio.upgrade() {
+                crate::onboarding::start(&studio);
+            }
+        });
+        content.append(&tour);
         let close = gtk::Button::with_label(tr("Done"));
         let weak = window.downgrade();
         close.connect_clicked(move |_| {
@@ -905,7 +949,7 @@ pub fn verify_release(studio: &Ui) {
     recover_project.name = "Recovered work".into();
     let lease = claim_recovery(&recover_path).unwrap();
     project_store::write_recovery(&recover_path, &recover_project, Some(&path)).unwrap();
-    studio.offer_recovery();
+    studio.offer_recovery(false);
     assert!(
         !gtk::Window::list_toplevels()
             .into_iter()
@@ -914,7 +958,7 @@ pub fn verify_release(studio: &Ui) {
                 && dialog.text().as_deref() == Some(tr("Recover unsaved work?")))
     );
     drop(lease);
-    studio.offer_recovery();
+    studio.offer_recovery(false);
     respond(tr("Recover unsaved work?"), gtk::ResponseType::Accept);
     assert_eq!(*studio.p.borrow(), recover_project);
     assert_ne!(studio.saved.borrow().as_ref(), Some(&*studio.p.borrow()));
